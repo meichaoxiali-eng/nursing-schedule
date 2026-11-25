@@ -747,7 +747,7 @@ function renderStaff(){
     const sorted=[...reqs].sort((a,b)=>a-b);
     let streak=0,maxS=0,cur=0;
     for(let i=1;i<sorted.length;i++){if(sorted[i]===sorted[i-1]+1){cur++;maxS=Math.max(maxS,cur);}else cur=0;}
-    if(maxS>=3) h+=`<div class="ab">⚠️ 3日以上連続の希望休があります。管理者に事前相談が必要です。</div>`;
+    if(maxS>=3) h+=`<div class="ab">⚠️ 3連休（3日以上連続）の希望休があります。突飛な理由がない限り、1か月前までに管理者への相談が必要です。</div>`;
 
     const today2=new Date();
     const curM2=today2.getMonth(),curY2=today2.getFullYear();
@@ -967,7 +967,14 @@ function chgMo(d){
   render();
 }
 
-function openReqTypeModal(day){
+// 希望休を1日追加したとき、その日を含む連続日数が3日以上（3連休）になるか判定
+function wouldBeLongStreak(reqs,day){
+  const set=new Set(reqs);set.add(day);
+  let len=1,d=day-1;while(set.has(d)){len++;d--;}
+  d=day+1;while(set.has(d)){len++;d++;}
+  return len>=3;
+}
+function openReqTypeModal(day,skipWarn){
   const sid=S.selStaff;if(!sid)return;
   const y=S.yr,m=S.mo;
   const staff=S.staffList.find(s=>s.id===sid);
@@ -994,7 +1001,13 @@ function openReqTypeModal(day){
   // 同職種の重複チェック（看護・介護それぞれ同じ日は1人まで／週休・年休とも対象）
   const _self=S.staffList.find(s=>s.id===sid);
   const _grp=t=>isCareType(t)?'care':t; // 介護系はすべて介護グループ
-  const _conf=S.staffList.filter(s=>s.id!==sid&&_grp(s.type)===_grp(_self.type)&&getReqs(y,m,s.id).includes(day));
+  // 日勤に全く入らない方（夜勤のみ運用＝nightOnly、または夜勤専従パート）と、
+  // 日勤専従（日勤のみ）は勤務帯が重ならないので重複にしない。
+  // ※夜勤専従でも正社員は日勤に入ることがあるため、日勤専従との重複チェックは残す。
+  const _neverDay=s=>!!(s.nightOnly||(s.nightCenter&&s.employment==='part'));
+  const _dayOnlyWk=s=>!!s.dayOnly;
+  const _noCompete=(a,b)=>(_neverDay(a)&&_dayOnlyWk(b))||(_dayOnlyWk(a)&&_neverDay(b));
+  const _conf=S.staffList.filter(s=>s.id!==sid&&_grp(s.type)===_grp(_self.type)&&!_noCompete(_self,s)&&getReqs(y,m,s.id).includes(day));
   if(_conf.length>=1){
     const _names=_conf.map(s=>s.name).join('・');
     document.getElementById('modal-area').innerHTML=`
@@ -1020,6 +1033,22 @@ function openReqTypeModal(day){
   const canNen=nenkyuBal>0;
   if(!canOff&&!canNen){
     showFlash(`週休(${maxOff}日)も年休残数(${nenkyuBal}日)も上限に達しています`,'ab');return;
+  }
+  // 3連休チェック：3日以上連続の希望休は、突飛な理由がない限り1か月前までに管理者へ要相談
+  if(!skipWarn && wouldBeLongStreak(reqs,day)){
+    document.getElementById('modal-area').innerHTML=`
+    <div style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:600;display:flex;align-items:center;justify-content:center;padding:16px" onclick="closeReqModal()">
+      <div style="background:#fff;border-radius:16px;padding:22px 18px;width:100%;max-width:360px" onclick="event.stopPropagation()">
+        <div style="text-align:center;font-size:32px;margin-bottom:8px">⚠️</div>
+        <div style="font-size:15px;font-weight:600;text-align:center;margin-bottom:12px">3連休（3日以上連続の休み）になります</div>
+        <div style="background:#FFF4E0;border:1px solid #E8C88A;border-radius:10px;padding:12px 14px;font-size:13px;color:#6B4A12;line-height:1.8;margin-bottom:16px">
+          2連休までは希望時に入れられますが、<strong>3連休以上は突飛な理由がない限り、1か月前までに管理者への相談が必要です。</strong><br>相談済みの場合は、そのまま入力できます。
+        </div>
+        <button onclick="openReqTypeModal(${day},true)" style="display:block;width:100%;padding:12px;background:#854F0B;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;margin-bottom:10px">相談済み・続けて入力する</button>
+        <button onclick="closeReqModal()" style="display:block;width:100%;padding:10px;background:#f5f5f5;color:#666;border:none;border-radius:10px;font-size:13px;cursor:pointer">やめる</button>
+      </div>
+    </div>`;
+    return;
   }
   // 種別選択モーダル表示
   const d2=`${m+1}月${day}日`;

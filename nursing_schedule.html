@@ -1435,7 +1435,7 @@ function renderSchTab(y,m,data){
     h+=`<div style="display:flex;gap:8px;margin-bottom:8px">
       <button class="bs" style="flex:1;margin-top:0;background:#7A4FBF;color:#fff;border-color:#7A4FBF" onclick="printPDFScoped('external')">🖨 外部PDF印刷</button>
     </div>
-    <div class="ib" style="margin-bottom:10px;background:#F0EAFB;border-color:#C9B3EC;color:#5B3B9C">兼務・外部専従スタッフのセルをタップして「外部」を付けられます。その他のシフトは変更できません。</div>`;
+    <div class="ib" style="margin-bottom:10px;background:#F0EAFB;border-color:#C9B3EC;color:#5B3B9C">兼務・外部専従スタッフのセルをタップすると、管理者と同様に外部・休み・有給などを自由に設定できます（内勤スタッフは編集できません）。</div>`;
   } else {
     h+=`<div style="display:flex;gap:6px;margin-bottom:8px">
       <button class="bs" style="flex:1;margin-top:0" onclick="printPDFScoped('all')">🖨 全体PDF</button>
@@ -2321,11 +2321,11 @@ function genExternalDraft(){
       else if(isFixedOffDay(s,y,m,d)) row[d]='休み';
       else row[d]='外部';
     }
-    // STEP2: 所定休日数（週休二日）に満たなければ、外部の日を均等に休みへ
-    const isOff=v=>v==='休み'||v==='有給'||v==='バースデー'||v==='リフレッシュ';
+    // STEP2: 週休（所定休日）を所定数まで均等配分。
+    // ※有給・バースデー・リフレッシュ休暇は「週休とは別枠」なので週休数に数えない
     const targetOff=monthOffDays(m);
-    let curOff=0; for(let d=1;d<=days;d++) if(isOff(row[d])) curOff++;
-    let need=targetOff-curOff;
+    let curWeekOff=0; for(let d=1;d<=days;d++) if(row[d]==='休み') curWeekOff++;
+    let need=targetOff-curWeekOff;
     if(need>0){
       const workDays=[]; for(let d=1;d<=days;d++) if(row[d]==='外部') workDays.push(d);
       const picked=new Set();
@@ -3015,12 +3015,8 @@ function openEdit(e,sid,d){
   const y=S.aYr,m=S.aMo;
   const schData=S.schedules[sk(y,m)]||{};
   const curShift=(schData[sid]||{})[d]||'';
-  // 外部主任モード：兼務・外部専従スタッフの「外部」シフトのみ編集可
-  if(S.extMode){
-    if(!s||!hasExternal(s)){ showFlash('外部主任は兼務・外部専従スタッフの外部シフトのみ編集できます','wb'); return; }
-    openEditExternal(sid,d);
-    return;
-  }
+  // 外部主任モード：兼務・外部専従スタッフのみ編集可（外部スタッフは管理者と同様にフル編集）
+  if(S.extMode&&(!s||!hasExternal(s))){ showFlash('外部主任は兼務・外部専従スタッフのみ編集できます','wb'); return; }
   const reqs=getReqs(y,m,sid);
   const isReqDay=reqs.includes(d);
 

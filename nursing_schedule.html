@@ -1726,7 +1726,14 @@ function renderWelfare(y,m){
 function renderDataMgmt(){
   const y=S.aYr,m=S.aMo;
   const testMode=lsGet('test_mode');
-  return `<div class="card">
+  return `<div class="card" style="border:1px solid #C9B3EC">
+    <div class="card-t" style="color:#5B3B9C">🔑 外部主任ログインのパスワード設定</div>
+    <div style="font-size:12px;color:var(--txt2);margin-bottom:8px;line-height:1.6">🏠 外部訪問看護 専用ログインのパスワードです。外部主任に伝えてください。<br>（管理者＝看護・介護のログインとは別のパスワードです）</div>
+    <div class="row-f"><label>パスワード</label><input id="ext-pw-input" type="text" value="${getExtPw()}" style="flex:1;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:#fafafa;font-size:14px"></div>
+    <button class="bp" onclick="saveExtPw()" style="margin-top:8px;background:#7A4FBF">このパスワードを保存</button>
+    <div style="font-size:10px;color:var(--txt3);margin-top:6px">※4文字以上。保存すると全端末に同期されます。外部主任はこのパスワードで🏠専用ログインから入ります。</div>
+  </div>
+  <div class="card">
     <div class="card-t">🧪 テストモード</div>
     <div class="${testMode?'gb':'wb'}" style="margin-bottom:8px">
       ${testMode?'🟢 テストモード有効中：入力期間制限が解除されています':'⚪ テストモード無効：通常の入力期間制限が適用されています'}
@@ -2258,11 +2265,23 @@ function shBadge(sh){
 function doLogin(){
   const pw=document.getElementById('pwi').value;
   if(pw===PW){S.adminOk=true;S.extMode=false;render();}
-  else if(pw===EXT_PW){S.adminOk=true;S.extMode=true;S.adminTab=1;render();}
+  else if(pw===getExtPw()){S.adminOk=true;S.extMode=true;S.adminTab=1;render();}
   else{document.getElementById('pwe').textContent='パスワードが違います';}
 }
 function setLoginEntrance(e){S.loginEntrance=e;render();setTimeout(()=>{const el=document.getElementById('pwi');if(el)el.focus();},50);}
 function doLogout(){S.adminOk=false;S.extMode=false;render();}
+// 外部主任ログインのパスワード（管理者が設定可能／未設定は既定値）
+function getExtPw(){const v=lsGet('extPw');return (typeof v==='string'&&v.trim().length)?v.trim():EXT_PW;}
+function saveExtPw(){
+  const el=document.getElementById('ext-pw-input'); if(!el) return;
+  const v=(el.value||'').trim();
+  if(v.length<4){showFlash('パスワードは4文字以上にしてください','ab');return;}
+  if(v===PW){showFlash('管理者パスワードと同じにはできません','ab');return;}
+  lsSet('extPw',v);
+  showFlash('外部主任のパスワードを変更しました ✓','gb');
+  setTimeout(()=>sbPushAll(),300);
+  render();
+}
 function chgAMo(d){S.aMo+=d;if(S.aMo>11){S.aMo=0;S.aYr++;}if(S.aMo<0){S.aMo=11;S.aYr--;}render();}
 function setATab(t){S.adminTab=t;render();}
 

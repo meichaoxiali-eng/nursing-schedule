@@ -2307,19 +2307,43 @@ function genExternalDraft(){
   const data={};
   Object.keys(prev).forEach(kk=>{ data[kk]=(kk==='_violations')?JSON.parse(JSON.stringify(prev[kk]||{})):Object.assign({},prev[kk]); });
   gaibu.forEach(s=>{
-    data[s.id]={};
+    const row={};
     const reqs=getReqs(y,m,s.id);
     const rtypes=getReqTypes(y,m,s.id);
     const wf=getWelfare(y,m,s.id);
     const bdays=(wf.birthday||[]).map(Number);
     const rdays=(wf.refresh||[]).map(Number);
+    // STEP1: 希望休・固定休・福利厚生を確定、それ以外は仮に「外部」
     for(let d=1;d<=days;d++){
-      if(bdays.includes(d)) data[s.id][d]='バースデー';
-      else if(rdays.includes(d)) data[s.id][d]='リフレッシュ';
-      else if(reqs.includes(d)) data[s.id][d]=(rtypes[d]==='nenkyuu')?'有給':'休み';
-      else if(isFixedOffDay(s,y,m,d)) data[s.id][d]='休み';
-      else data[s.id][d]='外部';
+      if(bdays.includes(d)) row[d]='バースデー';
+      else if(rdays.includes(d)) row[d]='リフレッシュ';
+      else if(reqs.includes(d)) row[d]=(rtypes[d]==='nenkyuu')?'有給':'休み';
+      else if(isFixedOffDay(s,y,m,d)) row[d]='休み';
+      else row[d]='外部';
     }
+    // STEP2: 所定休日数（週休二日）に満たなければ、外部の日を均等に休みへ
+    const isOff=v=>v==='休み'||v==='有給'||v==='バースデー'||v==='リフレッシュ';
+    const targetOff=monthOffDays(m);
+    let curOff=0; for(let d=1;d<=days;d++) if(isOff(row[d])) curOff++;
+    let need=targetOff-curOff;
+    if(need>0){
+      const workDays=[]; for(let d=1;d<=days;d++) if(row[d]==='外部') workDays.push(d);
+      const picked=new Set();
+      for(let i=0;i<need && workDays.length>0;i++){
+        let j=Math.min(workDays.length-1, Math.round((i+0.5)*workDays.length/need));
+        while(picked.has(j)&&j<workDays.length-1) j++;
+        while(picked.has(j)&&j>0) j--;
+        picked.add(j);
+      }
+      picked.forEach(j=>{ row[workDays[j]]='休み'; });
+    }
+    // STEP3: 過度に長い連勤（7連勤以上）だけ分割。通常の月～金(5連勤)等はそのまま維持
+    let run=0;
+    for(let d=1;d<=days;d++){
+      if(row[d]==='外部'){ run++; if(run>6){ row[d]='休み'; run=0; } }
+      else run=0;
+    }
+    data[s.id]=row;
   });
   saveSch(y,m,data);
   showFlash(`外部専従 ${gaibu.length}名の外部ドラフトを作成しました ✓`,'gb');

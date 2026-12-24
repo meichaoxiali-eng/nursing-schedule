@@ -3583,14 +3583,17 @@ function printPDFScoped(scope){
   if(!schData){showFlash('勤務表がありません','ab');return;}
   const days=dim(y,m);
   const scopeLbl={all:'全体',internal:'施設内',external:'外部'}[scope]||'全体';
-  // 施設内=外部専従を除く / 外部=兼務＋外部専従のみ
-  const staffForPdf=S.staffList.filter(s=> scope==='internal'?!isGaibuStaff(s): scope==='external'?hasExternal(s): true);
-  // 外部PDFでは兼務者の『外部』以外の日を「さ」で表示
+  // 施設内で実働のある勤務（外部・休・有・空欄以外）
+  const INTERNAL_WORK=new Set(['日勤','A勤','P勤','研修','夜勤','夜勤明け','バースデー','リフレッシュ']);
+  const hasInternalShift=s=>{const row=schData[s.id]||{};for(let d=1;d<=days;d++){const sh=row[d]||'';if(INTERNAL_WORK.has(sh)||isCaseShift(sh))return true;}return false;};
+  // 施設内=外部専従を除く（ただし施設内の勤務が1日でもあれば載せる）/ 外部=兼務＋外部専従のみ
+  const staffForPdf=S.staffList.filter(s=> scope==='internal'?(!isGaibuStaff(s)||hasInternalShift(s)): scope==='external'?hasExternal(s): true);
+  // 外部PDFでは兼務・外部専従の『外部』以外の実働日を「さ」（施設内）で表示（休・有・空欄はそのまま）
   const dispOf=(s,sh)=>{
-    if(scope!=='external'||!isKenmuStaff(s)) return sh;
+    if(scope!=='external'||!hasExternal(s)) return sh;
     if(sh==='外部') return '外部';
-    if(sh===''||sh==='空白'||sh==='休み'||sh==='有給') return sh; // 休み・有給・空欄はそのまま
-    return 'さ'; // それ以外の施設内勤務は「さ」（施設＝さくら）
+    if(sh===''||sh==='空白'||sh==='休み'||sh==='有給') return sh;
+    return 'さ';
   };
   const wl=['日','月','火','水','木','金','土'];
   const shBg=sh=>isCaseShift(sh)?'#E8DEF8':({'日勤':'#E6F1FB','A勤':'#C8E6FA','P勤':'#B3D4F7','研修':'#FCE3B4','外部':'#D7C7F0','夜勤':'#3C3489','夜勤明け':'#EF9F27','有給':'#EAF3DE','休み':'#F0F0F0','バースデー':'#FFD700','リフレッシュ':'#87CEEB','さ':'#FDE9D9','空白':'#fff'}[sh]||'#fff');

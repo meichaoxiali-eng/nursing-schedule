@@ -1304,7 +1304,7 @@ function renderAdmin(){
       he+=renderExtReqList(y,m);
     } else {
       he+=`<button class="bp" style="background:#7A4FBF;margin-bottom:10px" onclick="genExternalDraft()">\uD83D\uDDD3 外部専従のドラフトを自動作成（希望休を反映）</button>`;
-      he+=renderSchTab(y,m,schData);
+      he+=renderSchTab(y,m,schData||{});
     }
     he+=`</div>`;
     el.innerHTML=he;
@@ -1465,7 +1465,9 @@ function renderSchTab(y,m,data){
     </tr></thead><tbody>`;
 
   let prevType='';
-  S.staffList.forEach(s=>{
+  // 外部主任モードは外部関連スタッフ（兼務・外部専従）のみ表示
+  const _rowStaff = S.extMode ? S.staffList.filter(s=>hasExternal(s)) : S.staffList;
+  _rowStaff.forEach(s=>{
     // 看護師→介護士の切り替え時に空白行を挿入
     if(prevType&&typeGrp(prevType)==='nurse'&&typeGrp(s.type)==='care'){
       h+=`<tr style="height:6px"><td class="fn" style="border:none;background:transparent" colspan="${days+6}"></td></tr>`;
@@ -1511,9 +1513,11 @@ function renderSchTab(y,m,data){
     }).join('')}
     <td class="cnt-c" colspan="5"></td>
   </tr>`;
-  h+=cntRow('看護', nurseArr, 'var(--bl-dk)', false);
-  h+=cntRow('介護職員（訪問介護員）', careArr, 'var(--gr-dk)', false);
-  h+=cntRow('合計（必要数）', totalArr, '', true);
+  if(!S.extMode){
+    h+=cntRow('看護', nurseArr, 'var(--bl-dk)', false);
+    h+=cntRow('介護職員（訪問介護員）', careArr, 'var(--gr-dk)', false);
+    h+=cntRow('合計（必要数）', totalArr, '', true);
+  }
   h+=`</tbody></table></div></div>`;
 
   h+=`<div class="card"><div class="card-t">夜勤回数集計</div>`;

@@ -341,7 +341,7 @@ const DEFAULT_STAFF=[
   {id:'k-san',name:'Kさん（介護）',type:'care',nightOk:true,weekendOff:false,nightMax:4,dayOnly:false,nightCenter:false,nightOnly:false,isKanri:false,empType:'A',employment:'fulltime'},
 ];
 
-const SHIFTS=['日勤','A勤','P勤','研修','夜勤','夜勤明け','休み','有給','バースデー','リフレッシュ','空白'];
+const SHIFTS=['日勤','A勤','P勤','研修','外部','夜勤','夜勤明け','休み','有給','バースデー','リフレッシュ','空白'];
 // ── 職種の定義（看護グループ→介護グループの順で表示） ──
 // job = Excel「職種」欄 / lic = Excel「資格」欄（公式プルダウンに準拠した正式名称）
 const JOB_TYPES=[
@@ -362,6 +362,12 @@ const JOB_TYPES=[
 const CARE_TYPES=JOB_TYPES.filter(t=>t.grp==='care').map(t=>t.v);
 const NURSE_FILE_TYPES=JOB_TYPES.filter(t=>t.grp==='nurse'&&t.v!=='bait').map(t=>t.v);
 const isCareType=t=>(JOB_TYPES.find(x=>x.v===t)||{}).grp==='care';
+// ── 勤務区分（施設内専従 / 兼務 / 外部専従） ──
+const workScopeOf=s=>(s&&s.workScope)||'internal';
+const isGaibuStaff=s=>workScopeOf(s)==='external';
+const isKenmuStaff=s=>workScopeOf(s)==='both';
+const hasExternal=s=>isGaibuStaff(s)||isKenmuStaff(s);
+const WORKSCOPE_LBL={internal:'施設内専従',both:'兼務（施設内＋外部）',external:'外部専従'};
 const jobNameOf=t=>(JOB_TYPES.find(x=>x.v===t)||{}).job||'看護職員';
 const licNameOf=t=>{const o=JOB_TYPES.find(x=>x.v===t);return o?(o.lic||''):'';};
 const TYPE_VALUES=JOB_TYPES.map(t=>t.v);
@@ -442,7 +448,8 @@ function dayCountByGroup(data,d,grp){
   const types = grp==='care' ? CARE_TYPES : ['nurse'];
   return S.staffList.filter(s=>countsAsDayStaff(s)&&types.includes(s.type)&&isDayShift((data[s.id]||{})[d])).length;
 }
-const PW='sakura2024';
+const PW='sakura2024';        // 管理者（看護・介護管理者）＝全体編集可
+const EXT_PW='gaibu2024';      // 外部訪問看護主任＝外部シフトのみ編集可
 const INPUT_START=10, INPUT_END=17, MAX_REQ=3;
 
 // ============================================================
@@ -452,7 +459,7 @@ let S={
   tab:0, selStaff:'',
   yr:new Date().getFullYear(), mo:new Date().getMonth(),
   aYr:new Date().getFullYear(), aMo:new Date().getMonth(),
-  adminOk:false,
+  adminOk:false, extMode:false, loginEntrance:'admin',
   requests:{}, schedules:{}, staffList:[...DEFAULT_STAFF],
   welfareReqs:{}, adminTab:0,
   syncOk:false,
@@ -1253,18 +1260,40 @@ function showFlash(msg,cls='ab'){
 function renderAdmin(){
   const el=document.getElementById('t1');
   if(!S.adminOk){
+    const ext=S.loginEntrance==='ext';
     el.innerHTML=`<div class="pw-wrap">
-      <div class="card" style="max-width:340px;margin:0 auto">
-        <div class="card-t">🔐 管理者ログイン</div>
+      <div class="card" style="max-width:340px;margin:0 auto;${ext?'border:2px solid #7A4FBF':''}">
+        <div class="card-t">${ext?'🏠 外部訪問看護 専用ログイン':'🔐 管理者ログイン'}</div>
+        ${ext?'<div style="font-size:11px;color:#5B3B9C;background:#F0EAFB;border-radius:8px;padding:8px 10px;margin-bottom:10px;line-height:1.6">外部訪問看護主任用の入口です。外部訪問のシフト（外部）のみ作成・修正できます。</div>':''}
         <input type="password" class="pi" id="pwi" placeholder="パスワードを入力" onkeydown="if(event.key==='Enter')doLogin()">
-        <button class="bp" onclick="doLogin()">ログイン</button>
+        <button class="bp" onclick="doLogin()"${ext?' style="background:#7A4FBF"':''}>ログイン</button>
         <div id="pwe" style="color:var(--rd);font-size:12px;margin-top:8px;text-align:center"></div>
+        <div style="text-align:center;margin-top:14px;border-top:1px solid var(--border);padding-top:12px">
+          ${ext?`<a onclick="setLoginEntrance('admin')" style="font-size:12px;color:#185FA5;cursor:pointer;text-decoration:underline">← 管理者ログインに戻る</a>`:`<a onclick="setLoginEntrance('ext')" style="font-size:12px;color:#7A4FBF;cursor:pointer;text-decoration:underline">🏠 外部訪問看護 専用ログインはこちら →</a>`}
+        </div>
       </div>
     </div>`;
     return;
   }
   const y=S.aYr,m=S.aMo;
   const schData=S.schedules[sk(y,m)]||null;
+  // 外部訪問看護主任：外部シフトのみ編集できる専用ビュー
+  if(S.extMode){
+    let he=`<div class="sec">
+    <div class="card" style="padding:10px 14px;background:#F0EAFB;border:1px solid #C9B3EC">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div style="font-size:13px;font-weight:700;color:#5B3B9C">🏠 外部訪問看護 専用（外部シフトのみ編集可）</div>
+        <button onclick="doLogout()" style="padding:6px 12px;border:1px solid #C9B3EC;background:#fff;border-radius:8px;font-size:12px;cursor:pointer;color:#5B3B9C">ログアウト</button>
+      </div>
+      <div class="mn" style="margin:8px 0 0">
+        <button onclick="chgAMo(-1)">‹</button><span>${y}年${m+1}月</span><button onclick="chgAMo(1)">›</button>
+      </div>
+    </div>`;
+    he+=renderSchTab(y,m,schData);
+    he+=`</div>`;
+    el.innerHTML=he;
+    return;
+  }
   const tabs=['希望一覧','勤務表','充足','アラート','スタッフ管理','年休管理','福利厚生','データ'];
   let h=`<div class="sec">
   <div class="card" style="padding:10px 14px">
@@ -1368,7 +1397,7 @@ function renderSchTab(y,m,data){
   const wl=['日','月','火','水','木','金','土'];
 
   const pub=isPublished(y,m);
-  let h=`<div class="card" style="padding:12px 14px;margin-bottom:10px;${pub?'background:#EAF3DE;border:1px solid #97C459':'background:#FAEEDA;border:1px solid #EF9F27'}">
+  let h=S.extMode?'':`<div class="card" style="padding:12px 14px;margin-bottom:10px;${pub?'background:#EAF3DE;border:1px solid #97C459':'background:#FAEEDA;border:1px solid #EF9F27'}">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <div style="font-size:13px;font-weight:700;color:${pub?'#27500A':'#854F0B'}">
         ${pub?'✅ この勤務表は公開中です（スタッフが閲覧できます）':'🔒 未公開です（スタッフはまだ閲覧できません）'}
@@ -1391,14 +1420,23 @@ function renderSchTab(y,m,data){
   }
   const dayArr=Array.from({length:days},(_,i)=>dayStaffCount(data,i+1));
 
-  h+=`<div style="display:flex;gap:8px;margin-bottom:10px">
-    <button class="bs" style="flex:1;margin-top:0" onclick="printPDF()">🖨 PDF印刷</button>
-    <button class="bs" style="flex:1;margin-top:0;background:#27500A;color:#fff;border-color:#27500A" onclick="exportExcel()">📊 Excel出力</button>
-  </div>
-  <div style="margin-bottom:10px">
-    <button class="bs" style="width:100%;margin-top:0;background:#EAF3DE;border-color:#97C459;color:#27500A;font-weight:600" onclick="openRangeYukyu()">🌿 有休を範囲でまとめて入力</button>
-  </div>
-  <div class="card" style="padding:8px 5px">
+  if(S.extMode){
+    h+=`<div style="display:flex;gap:8px;margin-bottom:8px">
+      <button class="bs" style="flex:1;margin-top:0;background:#7A4FBF;color:#fff;border-color:#7A4FBF" onclick="printPDFScoped('external')">🖨 外部PDF印刷</button>
+    </div>
+    <div class="ib" style="margin-bottom:10px;background:#F0EAFB;border-color:#C9B3EC;color:#5B3B9C">兼務・外部専従スタッフのセルをタップして「外部」を付けられます。その他のシフトは変更できません。</div>`;
+  } else {
+    h+=`<div style="display:flex;gap:6px;margin-bottom:8px">
+      <button class="bs" style="flex:1;margin-top:0" onclick="printPDFScoped('all')">🖨 全体PDF</button>
+      <button class="bs" style="flex:1;margin-top:0" onclick="printPDFScoped('internal')">🏥 施設内PDF</button>
+      <button class="bs" style="flex:1;margin-top:0;background:#F0EAFB;border-color:#C9B3EC;color:#5B3B9C" onclick="printPDFScoped('external')">🏠 外部PDF</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button class="bs" style="flex:1;margin-top:0;background:#27500A;color:#fff;border-color:#27500A" onclick="exportExcel()">📊 Excel出力</button>
+      <button class="bs" style="flex:1;margin-top:0;background:#EAF3DE;border-color:#97C459;color:#27500A;font-weight:600" onclick="openRangeYukyu()">🌿 有休を範囲入力</button>
+    </div>`;
+  }
+  h+=`<div class="card" style="padding:8px 5px">
     <div class="card-t" style="padding:0 6px;margin-bottom:8px">勤務表（セルをタップで修正）</div>
     <div class="sw"><table class="st"><thead><tr>
       <th class="fn">スタッフ</th>
@@ -2203,6 +2241,7 @@ function shBadge(sh){
     'A勤':'<span class="sd" style="background:#C8E6FA;color:#0C447C">A</span>',
     'P勤':'<span class="sd" style="background:#B3D4F7;color:#0C447C">P</span>',
     '研修':'<span class="sd" style="background:#FCE3B4;color:#8A5A00">研</span>',
+    '外部':'<span class="sd" style="background:#D7C7F0;color:#4A2C8F">外</span>',
     '夜勤':'<span class="sn">夜</span>',
     '夜勤明け':'<span class="sa">明</span>',
     '休み':'<span class="sr">休</span>',
@@ -2218,9 +2257,12 @@ function shBadge(sh){
 // ============================================================
 function doLogin(){
   const pw=document.getElementById('pwi').value;
-  if(pw===PW){S.adminOk=true;render();}
+  if(pw===PW){S.adminOk=true;S.extMode=false;render();}
+  else if(pw===EXT_PW){S.adminOk=true;S.extMode=true;S.adminTab=1;render();}
   else{document.getElementById('pwe').textContent='パスワードが違います';}
 }
+function setLoginEntrance(e){S.loginEntrance=e;render();setTimeout(()=>{const el=document.getElementById('pwi');if(el)el.focus();},50);}
+function doLogout(){S.adminOk=false;S.extMode=false;render();}
 function chgAMo(d){S.aMo+=d;if(S.aMo>11){S.aMo=0;S.aYr++;}if(S.aMo<0){S.aMo=11;S.aYr--;}render();}
 function setATab(t){S.adminTab=t;render();}
 
@@ -2834,6 +2876,18 @@ function genDraft(scope){
   // 職種グループ（看護 / 介護＝介護士＋介護福祉士）
   const grpOf2=s=>s.type==='nurse'?'nurse':((isCareType(s.type))?'care':null);
 
+  // 外部専従スタッフの行と、手動で付けた「外部」の日は自動生成で上書きしない（手動入力を保持）
+  const _prevSch=S.schedules[sk(y,m)]||{};
+  S.staffList.forEach(s=>{
+    const pr=_prevSch[s.id]||{};
+    if(isGaibuStaff(s)){
+      data[s.id]=Object.assign({},pr);
+      if(violations[s.id])delete violations[s.id];
+    } else {
+      for(const dd in pr){ if(pr[dd]==='外部') data[s.id][dd]='外部'; }
+    }
+  });
+
   if(scope==='all'){
     saveSch(y,m,data);
   }else{
@@ -2864,6 +2918,12 @@ function openEdit(e,sid,d){
   const y=S.aYr,m=S.aMo;
   const schData=S.schedules[sk(y,m)]||{};
   const curShift=(schData[sid]||{})[d]||'';
+  // 外部主任モード：兼務・外部専従スタッフの「外部」シフトのみ編集可
+  if(S.extMode){
+    if(!s||!hasExternal(s)){ showFlash('外部主任は兼務・外部専従スタッフの外部シフトのみ編集できます','wb'); return; }
+    openEditExternal(sid,d);
+    return;
+  }
   const reqs=getReqs(y,m,sid);
   const isReqDay=reqs.includes(d);
 
@@ -2943,7 +3003,25 @@ function openEditForce(sid,d){
   </div>`;
 }
 
-function shiftIcon(sh){return{'日勤':'🌤','A勤':'🌅','P勤':'🌇','研修':'📚','夜勤':'🌙','夜勤明け':'🌄','有給':'🌿','休み':'💤','空白':'⬜'}[sh]||'📝';}
+function shiftIcon(sh){return{'日勤':'🌤','A勤':'🌅','P勤':'🌇','研修':'📚','外部':'🏠','夜勤':'🌙','夜勤明け':'🌄','有給':'🌿','休み':'💤','空白':'⬜'}[sh]||'📝';}
+// 外部主任モード用：外部シフトのみの編集モーダル
+function openEditExternal(sid,d){
+  const s=S.staffList.find(x=>x.id===sid);
+  const y=S.aYr,m=S.aMo;
+  const schData=S.schedules[sk(y,m)]||{};
+  const curShift=(schData[sid]||{})[d]||'';
+  document.getElementById('modal-area').innerHTML=`
+  <div class="modal-bg" onclick="closeModal()">
+    <div class="modal" onclick="event.stopPropagation()">
+      <h3>${s?.name||sid}　${m+1}月${d}日</h3>
+      <div style="font-size:11px;color:var(--txt2);margin-bottom:10px">外部訪問のシフトを設定します</div>
+      <button class="shift-btn" onclick="setShift('${sid}',${d},'外部')" style="${curShift==='外部'?'background:#E6F1FB;border:1.5px solid #185FA5;font-weight:600':''}">🏠&nbsp; 外部（外部訪問）</button>
+      <button class="shift-btn" onclick="setShift('${sid}',${d},'空白')" style="${(!curShift||curShift==='空白')?'background:#E6F1FB;border:1.5px solid #185FA5;font-weight:600':''}">⬜&nbsp; クリア（外部を外す＝空欄）</button>
+      <div class="sep2"></div>
+      <button class="shift-btn" onclick="closeModal()" style="color:var(--txt2);background:#f5f5f5">キャンセル</button>
+    </div>
+  </div>`;
+}
 
 function setShift(sid,d,sh){
   const y=S.aYr,m=S.aMo,k=sk(y,m);
@@ -3072,6 +3150,10 @@ function staffForm(s){
   <div class="row-f"><label>種別</label><select id="sf-type" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fafafa">
     ${JOB_TYPES.map(t=>`<option value="${t.v}"${(v.type||'nurse')===t.v?' selected':''}>${t.lbl}</option>`).join('')}
   </select></div>
+  <div class="row-f"><label>勤務区分</label><select id="sf-workscope" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fafafa">
+    ${['internal','both','external'].map(w=>`<option value="${w}"${workScopeOf(v)===w?' selected':''}>${WORKSCOPE_LBL[w]}</option>`).join('')}
+  </select></div>
+  <div style="font-size:10px;color:var(--txt3);margin:2px 0 6px;line-height:1.5">兼務＝施設内は自動作成し、外部訪問の日は手動で「外部」に変更。外部専従＝外部のみ（施設内の自動割当なし・全て手動）。外部の勤務時間も常勤換算に算入されます。</div>
   <div class="row-f"><label>夜勤上限</label><input id="sf-nmax" type="number" min="0" max="15" value="${v.nightMax||0}" style="width:70px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fafafa"> 回/月</div>
   <div class="row-f"><label>連続夜勤</label><select id="sf-maxconsec" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fafafa;font-size:13px">
     <option value="1"${(getMaxConsecForForm(v))===1?' selected':''}>1セットまで（毎回、翌日休み）</option>
@@ -3196,6 +3278,7 @@ function addStaff(){
   S.staffList.push({
     id:'staff-'+Date.now(),name,
     type:document.getElementById('sf-type').value,
+    workScope:document.getElementById('sf-workscope')?.value||'internal',
     nightMax:parseInt(document.getElementById('sf-nmax').value)||0,
     maxConsecSets:parseInt(document.getElementById('sf-maxconsec')?.value)||1,
     nightOk:document.getElementById('sf-nightok').checked,
@@ -3220,6 +3303,7 @@ function editStaff(sid){
   if(!name){showFlash('名前を入力してください','ab');return;}
   S.staffList[idx]={...S.staffList[idx],name,
     type:document.getElementById('sf-type').value,
+    workScope:document.getElementById('sf-workscope')?.value||'internal',
     nightMax:parseInt(document.getElementById('sf-nmax').value)||0,
     maxConsecSets:parseInt(document.getElementById('sf-maxconsec')?.value)||1,
     nightOk:document.getElementById('sf-nightok').checked,
@@ -3307,11 +3391,11 @@ async function exportExcelByType(staffType){
   // 公式様式の職種名・資格名は種別定義(job/lic)から取得（新種別も自動対応）
   const JOB_NAME=t=>jobNameOf(t);
   const LIC=t=>licNameOf(t);
-  const shiftHrs={'日勤':8.0,'A勤':4.0,'P勤':4.0,'研修':8.0,'夜勤':8.0,'夜勤明け':8.0,'休み':0,'有給':0,'空白':0};
+  const shiftHrs={'日勤':8.0,'A勤':4.0,'P勤':4.0,'研修':8.0,'外部':8.0,'夜勤':8.0,'夜勤明け':8.0,'休み':0,'有給':0,'空白':0};
   const dayHoursOf=s=>{const v=parseFloat(s&&s.dayHours);return (isFinite(v)&&v>0)?v:8.0;};
   const hoursFor=(s,sh)=>{
     if(isCaseShift(sh)) return caseHours(s,sh);
-    if(sh==='日勤'||sh==='バースデー'||sh==='リフレッシュ') return dayHoursOf(s);
+    if(sh==='日勤'||sh==='外部'||sh==='バースデー'||sh==='リフレッシュ') return dayHoursOf(s);
     return shiftHrs[sh]||0;
   };
   // 日/夜の記号マップ（職員向けシート用）
@@ -3473,14 +3557,26 @@ async function exportExcelByType(staffType){
   showFlash(`${typeName}のExcel（${monthKeys.length}か月分）をダウンロードしました ✓`+(overflow?' ※人数が多く一部の行が収まりませんでした':''),'gb');
 }
 
-function printPDF(){
+function printPDF(){printPDFScoped('all');}
+function printPDFScoped(scope){
+  scope=scope||'all';
   const y=S.aYr,m=S.aMo,schData=S.schedules[sk(y,m)];
   if(!schData){showFlash('勤務表がありません','ab');return;}
   const days=dim(y,m);
+  const scopeLbl={all:'全体',internal:'施設内',external:'外部'}[scope]||'全体';
+  // 施設内=外部専従を除く / 外部=兼務＋外部専従のみ
+  const staffForPdf=S.staffList.filter(s=> scope==='internal'?!isGaibuStaff(s): scope==='external'?hasExternal(s): true);
+  // 外部PDFでは兼務者の『外部』以外の日を「さ」で表示
+  const dispOf=(s,sh)=>{
+    if(scope!=='external'||!isKenmuStaff(s)) return sh;
+    if(sh==='外部') return '外部';
+    if(sh===''||sh==='空白'||sh==='休み'||sh==='有給') return sh; // 休み・有給・空欄はそのまま
+    return 'さ'; // それ以外の施設内勤務は「さ」（施設＝さくら）
+  };
   const wl=['日','月','火','水','木','金','土'];
-  const shBg=sh=>isCaseShift(sh)?'#E8DEF8':({'日勤':'#E6F1FB','A勤':'#C8E6FA','P勤':'#B3D4F7','研修':'#FCE3B4','夜勤':'#3C3489','夜勤明け':'#EF9F27','有給':'#EAF3DE','休み':'#F0F0F0','バースデー':'#FFD700','リフレッシュ':'#87CEEB','空白':'#fff'}[sh]||'#fff');
-  const shFg=sh=>isCaseShift(sh)?'#4527A0':({'夜勤':'#EEEDFE','夜勤明け':'#2d1c00','日勤':'#0C447C','A勤':'#0C447C','P勤':'#0C447C','研修':'#8A5A00','有給':'#27500A','休み':'#888','バースデー':'#000','リフレッシュ':'#FFEB3B'}[sh]||'#333');
-  const shLbl=sh=>isCaseShift(sh)?caseNum(sh)+'件':({'日勤':'日','A勤':'A','P勤':'P','研修':'研','夜勤':'夜','夜勤明け':'明','休み':'休','有給':'有','バースデー':'バ','リフレッシュ':'リ','空白':''}[sh]||'');
+  const shBg=sh=>isCaseShift(sh)?'#E8DEF8':({'日勤':'#E6F1FB','A勤':'#C8E6FA','P勤':'#B3D4F7','研修':'#FCE3B4','外部':'#D7C7F0','夜勤':'#3C3489','夜勤明け':'#EF9F27','有給':'#EAF3DE','休み':'#F0F0F0','バースデー':'#FFD700','リフレッシュ':'#87CEEB','さ':'#FDE9D9','空白':'#fff'}[sh]||'#fff');
+  const shFg=sh=>isCaseShift(sh)?'#4527A0':({'夜勤':'#EEEDFE','夜勤明け':'#2d1c00','日勤':'#0C447C','A勤':'#0C447C','P勤':'#0C447C','研修':'#8A5A00','外部':'#4A2C8F','有給':'#27500A','休み':'#888','バースデー':'#000','リフレッシュ':'#FFEB3B','さ':'#8A3B00'}[sh]||'#333');
+  const shLbl=sh=>isCaseShift(sh)?caseNum(sh)+'件':({'日勤':'日','A勤':'A','P勤':'P','研修':'研','外部':'外','夜勤':'夜','夜勤明け':'明','休み':'休','有給':'有','バースデー':'バ','リフレッシュ':'リ','さ':'さ','空白':''}[sh]||'');
 
   function counts(sid){
     let ko=0,yu=0,ni=0,ya=0,ak=0;
@@ -3505,7 +3601,7 @@ function printPDF(){
   const countH=`<th style="border:0.5px solid #bbb;font-size:7px;padding:1px;text-align:center;background:#ddd;width:14px">休</th><th style="border:0.5px solid #bbb;font-size:7px;padding:1px;text-align:center;background:#ddd;width:14px">有</th><th style="border:0.5px solid #bbb;font-size:7px;padding:1px;text-align:center;background:#ddd;width:14px">日</th><th style="border:0.5px solid #bbb;font-size:7px;padding:1px;text-align:center;background:#ddd;width:14px">夜</th><th style="border:0.5px solid #bbb;font-size:7px;padding:1px;text-align:center;background:#ddd;width:14px">明</th>`;
 
   let prevType='';
-  const rows=S.staffList.map(s=>{
+  const rows=staffForPdf.map(s=>{
     const tcol=s.type==='nurse'?'#185FA5':isCareType(s.type)?'#3B6D11':'#854F0B';
     const ct=counts(s.id);
     let spacer='';
@@ -3515,7 +3611,7 @@ function printPDF(){
     prevType=s.type;
     const _reqsHi=getReqs(y,m,s.id);const _rtHi=getReqTypes(y,m,s.id);
     const cells=Array.from({length:days},(_,i)=>{
-      const d=i+1,sh=(schData[s.id]||{})[d]||'';
+      const d=i+1,rawSh=(schData[s.id]||{})[d]||'',sh=dispOf(s,rawSh);
       const w=dow(y,m,d),hol=isHoliday(y,m,d);
       const isV=viols[s.id]&&viols[s.id][d];
       const isHiKyu=_reqsHi.includes(d)&&_rtHi[d]!=='nenkyuu';
@@ -3552,16 +3648,16 @@ function printPDF(){
     }).join('')}
     <td colspan="5" style="border:0.5px solid #bbb;background:#e8e8e8"></td>
   </tr>`;
-  const dayCntRow=pdfCntRow('看護',nurseArrP,false,'#185FA5')
+  const dayCntRow=scope==='external'?'':(pdfCntRow('看護',nurseArrP,false,'#185FA5')
     +pdfCntRow('介護職員（訪問介護員）',careArrP,false,'#3B6D11')
-    +pdfCntRow('合計（必要数）',totalArrP,true,'');
+    +pdfCntRow('合計（必要数）',totalArrP,true,''));
 
   const win=window.open('','_blank');
   win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>${y}年${m+1}月 勤務表</title>
+  <title>${y}年${m+1}月 勤務表（${scopeLbl}）</title>
   <style>
     @page{size:A4 landscape;margin:8mm}
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -3573,7 +3669,7 @@ function printPDF(){
     table{border-collapse:collapse}
   </style>
   </head><body>
-  <h2>🏥 ナーシングホーム　${y}年${m+1}月 勤務表</h2>
+  <h2>🏥 ナーシングホーム　${y}年${m+1}月 勤務表（${scopeLbl}）</h2>
   <div class="legend">
     <div class="leg"><div class="lb" style="background:#E6F1FB;border-color:#185FA5"></div>日=日勤</div>
     <div class="leg"><div class="lb" style="background:#C8E6FA"></div>A=A勤</div>
@@ -3582,6 +3678,8 @@ function printPDF(){
     <div class="leg"><div class="lb" style="background:#EF9F27"></div>明=夜勤明け</div>
     <div class="leg"><div class="lb" style="background:#EAF3DE;border-color:#3B6D11"></div>有=有給</div>
     <div class="leg"><div class="lb" style="background:#F0F0F0"></div>休=休み</div>
+    <div class="leg"><div class="lb" style="background:#D7C7F0"></div>外=外部訪問</div>
+    ${scope==='external'?'<div class="leg"><div class="lb" style="background:#FDE9D9"></div>さ=施設内（さくら）</div>':''}
     <div class="leg"><div class="lb" style="background:#FFE680"></div>希休=希望休</div>
     <div class="leg"><div class="lb" style="background:#FFD700"></div>バ=バースデー休暇</div>
     <div class="leg"><div class="lb" style="background:#87CEEB"></div>リ=リフレッシュ休暇</div>
@@ -3602,7 +3700,7 @@ function printPDF(){
   setTimeout(()=>win.print(),500);
 }
 
-document.addEventListener('DOMContentLoaded', function(){ loadAll(); });
+document.addEventListener('DOMContentLoaded', function(){ try{if(location.search.indexOf('ext=1')>=0)S.loginEntrance='ext';}catch(e){} loadAll(); });
 </script>
 </body>
 </html>

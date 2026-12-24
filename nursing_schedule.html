@@ -1282,12 +1282,17 @@ function renderAdmin(){
     let he=`<div class="sec">
     <div class="card" style="padding:10px 14px;background:#F0EAFB;border:1px solid #C9B3EC">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-        <div style="font-size:13px;font-weight:700;color:#5B3B9C">🏠 外部訪問看護 専用（外部シフトのみ編集可）</div>
+        <div style="font-size:13px;font-weight:700;color:#5B3B9C">🏠 外部訪問看護 専用（外部スタッフのみ編集可）</div>
         <button onclick="doLogout()" style="padding:6px 12px;border:1px solid #C9B3EC;background:#fff;border-radius:8px;font-size:12px;cursor:pointer;color:#5B3B9C">ログアウト</button>
       </div>
       <div class="mn" style="margin:8px 0 0">
         <button onclick="chgAMo(-1)">‹</button><span>${y}年${m+1}月</span><button onclick="chgAMo(1)">›</button>
       </div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <button onclick="manualPushSB()" style="flex:1;padding:8px;border:1px solid #C9B3EC;background:#fff;border-radius:8px;font-size:12px;cursor:pointer;color:#5B3B9C">☁️ 今すぐ保存</button>
+        <button onclick="manualPullSB()" style="flex:1;padding:8px;border:1px solid #C9B3EC;background:#fff;border-radius:8px;font-size:12px;cursor:pointer;color:#5B3B9C">⬇️ 最新に更新</button>
+      </div>
+      <div style="font-size:10px;color:#5B3B9C;margin-top:6px;line-height:1.5">※ 編集・ドラフト作成は自動でクラウド保存されます（手動保存は「今すぐ保存」）。</div>
     </div>`;
     const et=S.extTab||0;
     he+=`<div class="tab-row">

@@ -459,7 +459,7 @@ let S={
   tab:0, selStaff:'',
   yr:new Date().getFullYear(), mo:new Date().getMonth(),
   aYr:new Date().getFullYear(), aMo:new Date().getMonth(),
-  adminOk:false, extMode:false, loginEntrance:'admin',
+  adminOk:false, extMode:false, loginEntrance:'admin', extTab:0,
   requests:{}, schedules:{}, staffList:[...DEFAULT_STAFF],
   welfareReqs:{}, adminTab:0,
   syncOk:false,
@@ -1289,7 +1289,18 @@ function renderAdmin(){
         <button onclick="chgAMo(-1)">‹</button><span>${y}年${m+1}月</span><button onclick="chgAMo(1)">›</button>
       </div>
     </div>`;
-    he+=renderSchTab(y,m,schData);
+    const et=S.extTab||0;
+    he+=`<div class="tab-row">
+      <button class="tab-btn${et===0?' act':''}" onclick="setExtTab(0)">勤務表</button>
+      <button class="tab-btn${et===1?' act':''}" onclick="setExtTab(1)">外部の希望</button>
+    </div>`;
+    if(et===1){
+      he+=`<button class="bp" style="background:#7A4FBF;margin-bottom:10px" onclick="genExternalDraft()">\uD83D\uDDD3 外部専従のドラフトを自動作成</button>`;
+      he+=renderExtReqList(y,m);
+    } else {
+      he+=`<button class="bp" style="background:#7A4FBF;margin-bottom:10px" onclick="genExternalDraft()">\uD83D\uDDD3 外部専従のドラフトを自動作成（希望休を反映）</button>`;
+      he+=renderSchTab(y,m,schData);
+    }
     he+=`</div>`;
     el.innerHTML=he;
     return;
@@ -2270,7 +2281,50 @@ function doLogin(){
 }
 function setLoginEntrance(e){S.loginEntrance=e;render();setTimeout(()=>{const el=document.getElementById('pwi');if(el)el.focus();},50);}
 function doLogout(){S.adminOk=false;S.extMode=false;render();}
-// 外部主任ログインのパスワード（管理者が設定可能／未設定は既定値）
+function setExtTab(t){S.extTab=t;render();}
+// 外部主任：外部・兼務スタッフの希望休一覧
+function renderExtReqList(y,m){
+  const targets=S.staffList.filter(s=>hasExternal(s));
+  if(!targets.length) return `<div class="ib" style="margin:0 4px">兼務・外部専従スタッフが登録されていません。</div>`;
+  let h=`<div class="card"><div class="card-t">\uD83D\uDCDD 外部・兼務スタッフの希望休（${m+1}月）</div>`;
+  targets.forEach(s=>{
+    const reqs=getReqs(y,m,s.id).slice().sort((a,b)=>a-b);
+    const rtypes=getReqTypes(y,m,s.id);
+    const scopeLbl=isGaibuStaff(s)?'外部専従':'兼務';
+    const ds=reqs.length?reqs.map(d=>`${d}日(${rtypes[d]==='nenkyuu'?'有':'休'})`).join('、'):'なし';
+    h+=`<div style="padding:8px 4px;border-bottom:1px solid var(--border)"><span style="font-weight:600">${s.name}</span> <span style="font-size:11px;color:#5B3B9C;background:#F0EAFB;padding:1px 6px;border-radius:10px">${scopeLbl}</span><div style="font-size:12px;color:var(--txt2);margin-top:4px">希望休: ${ds}</div></div>`;
+  });
+  h+=`</div>`;
+  return h;
+}
+// 外部主任：外部専従スタッフの外部ドラフトを自動作成（希望休・固定休を反映）
+function genExternalDraft(){
+  const y=S.aYr,m=S.aMo,k=sk(y,m),days=dim(y,m);
+  const gaibu=S.staffList.filter(s=>isGaibuStaff(s));
+  if(!gaibu.length){ showFlash('外部専従スタッフがいません（スタッフ管理で勤務区分を「外部専従」に設定）','wb'); return; }
+  if(!confirm(`外部専従 ${gaibu.length}名の外部ドラフトを自動作成します。\n希望休・固定休を反映し、それ以外の勤務日を「外部」にします。\n（兼務スタッフの外部は手動のままです）\n実行しますか？`)) return;
+  const prev=S.schedules[k]||{};
+  const data={};
+  Object.keys(prev).forEach(kk=>{ data[kk]=(kk==='_violations')?JSON.parse(JSON.stringify(prev[kk]||{})):Object.assign({},prev[kk]); });
+  gaibu.forEach(s=>{
+    data[s.id]={};
+    const reqs=getReqs(y,m,s.id);
+    const rtypes=getReqTypes(y,m,s.id);
+    const wf=getWelfare(y,m,s.id);
+    const bdays=(wf.birthday||[]).map(Number);
+    const rdays=(wf.refresh||[]).map(Number);
+    for(let d=1;d<=days;d++){
+      if(bdays.includes(d)) data[s.id][d]='バースデー';
+      else if(rdays.includes(d)) data[s.id][d]='リフレッシュ';
+      else if(reqs.includes(d)) data[s.id][d]=(rtypes[d]==='nenkyuu')?'有給':'休み';
+      else if(isFixedOffDay(s,y,m,d)) data[s.id][d]='休み';
+      else data[s.id][d]='外部';
+    }
+  });
+  saveSch(y,m,data);
+  showFlash(`外部専従 ${gaibu.length}名の外部ドラフトを作成しました ✓`,'gb');
+  render();
+}// 外部主任ログインのパスワード（管理者が設定可能／未設定は既定値）
 function getExtPw(){const v=lsGet('extPw');return (typeof v==='string'&&v.trim().length)?v.trim():EXT_PW;}
 function saveExtPw(){
   const el=document.getElementById('ext-pw-input'); if(!el) return;

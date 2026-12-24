@@ -2982,7 +2982,9 @@ function genDraft(scope){
   // 職種グループ（看護 / 介護＝介護士＋介護福祉士）
   const grpOf2=s=>s.type==='nurse'?'nurse':((isCareType(s.type))?'care':null);
 
-  // 外部専従スタッフの行と、手動で付けた「外部」の日は自動生成で上書きしない（手動入力を保持）
+  // 管理者ドラフトは「外部訪問」を自動生成しない（外部は管理者＝手動のみ）。
+  // ・外部専従スタッフ … 自動生成結果は使わず、前回（外部主任が作成/手動）の内容をそのまま保持
+  // ・兼務・施設内スタッフ … 自動生成で万一「外部」が入っても除去し、前回手動で付けた「外部」だけ復元
   const _prevSch=S.schedules[sk(y,m)]||{};
   S.staffList.forEach(s=>{
     const pr=_prevSch[s.id]||{};
@@ -2990,6 +2992,7 @@ function genDraft(scope){
       data[s.id]=Object.assign({},pr);
       if(violations[s.id])delete violations[s.id];
     } else {
+      for(const dd in data[s.id]){ if(data[s.id][dd]==='外部') delete data[s.id][dd]; }
       for(const dd in pr){ if(pr[dd]==='外部') data[s.id][dd]='外部'; }
     }
   });

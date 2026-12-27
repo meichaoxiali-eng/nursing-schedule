@@ -1550,7 +1550,7 @@ function renderSchTab(y,m,data){
         let colCls=w===6?'sat-col':(w===0||hol)?'sun-col':'';
         const cellStyle=isViol?'background:#FFD6E0!important;':((isHiKyu&&sh==='休み')?'background:#FFE680!important;':'');
         const cellInner=(isHiKyu&&sh==='休み'&&!isViol)?'<span style="color:#000;font-weight:700;font-size:11px">希休</span>':shBadgeFor(s,sh);
-        return `<td class="${colCls}" style="${cellStyle}" onclick="openEdit(event,'${s.id}',${d})" title="${isViol?'⚠️条件違反（手動修正してください）':(isHiKyu?'希望休':'')}">${cellInner}${isViol?'<span style="font-size:7px;color:#A32D2D;display:block">要修正</span>':''}</td>`;
+        return `<td class="${colCls}" style="${cellStyle}" onclick="openEdit(event,'${s.id}',${d})" title="${isViol?'⚠️条件違反（手動修正してください）':(isHiKyu?'希望休':'')}">${cellInner}</td>`;
       }).join('')}
       <td class="sc-cell">${ct.ko}</td>
       <td class="sc-cell">${ct.yu}</td>
@@ -3839,7 +3839,7 @@ function printPDFScoped(scope){
       const isHiKyu=_reqsHi.includes(d)&&_rtHi[d]!=='nenkyuu';
       const showKi=isHiKyu&&sh==='休み'&&!isV;
       const colBg=w===6?'rgba(24,95,165,.1)':(w===0||hol)?'rgba(163,45,45,.1)':'';
-      const bg=isV?'#FFD6E0':(showKi?'#FFE680':(sh?shBg(sh):colBg||'#fff'));
+      const bg=showKi?'#FFE680':(sh?shBg(sh):colBg||'#fff'); // 要是正(違反)のピンク背景はPDFでは付けない（印字が抜けるため）
       const fg=showKi?'#000':shFg(sh);
       const lbl=showKi?'希休':shLbl(sh);
       const fsz=showKi?'6px':'7px';

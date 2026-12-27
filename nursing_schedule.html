@@ -341,7 +341,7 @@ const DEFAULT_STAFF=[
   {id:'k-san',name:'Kさん（介護）',type:'care',nightOk:true,weekendOff:false,nightMax:4,dayOnly:false,nightCenter:false,nightOnly:false,isKanri:false,empType:'A',employment:'fulltime'},
 ];
 
-const SHIFTS=['日勤','A勤','P勤','研修','外部','夜勤','夜勤明け','休み','希望休','有給','バースデー','リフレッシュ','空白'];
+const SHIFTS=['日勤','A勤','P勤','研修','外部','AMさくら','PMさくら','AM外部','PM外部','夜勤','夜勤明け','休み','希望休','有給','バースデー','リフレッシュ','空白'];
 // ── 職種の定義（看護グループ→介護グループの順で表示） ──
 // job = Excel「職種」欄 / lic = Excel「資格」欄（公式プルダウンに準拠した正式名称）
 const JOB_TYPES=[
@@ -477,7 +477,8 @@ function breakdownDay(data,d){
   S.staffList.forEach(s=>{
     if(!countsAsDayStaff(s)) return;              // バイト・件数制は人数に数えない
     const sh=(data[s.id]||{})[d]||'';
-    const dayWork=isDayShift(sh), extWork=(sh==='外部');
+    const dayWork=isDayShift(sh)||sh==='AMさくら'||sh==='PMさくら';   // 施設内勤務
+    const extWork=(sh==='外部'||sh==='AM外部'||sh==='PM外部');        // 外部勤務
     if(!dayWork&&!extWork) return;                // 休み・夜勤・明け・有給・希望休等は除外
     if(isFacilityStaff(s)){ shisetsu++; return; } // 施設スタッフ指定は最優先で施設スタッフに計上
     if(isNurseGrp(s)){
@@ -489,7 +490,7 @@ function breakdownDay(data,d){
       houmon++;
     }
   });
-  return {hvIn, shisetsu, hvGai, houmon, total:hvIn+shisetsu+hvGai+houmon};
+  return {hvIn, shisetsu, hvGai, houmon, inTotal:hvIn+shisetsu+houmon, total:hvIn+shisetsu+hvGai+houmon};
 }
 // その日の夜勤人数（看護／介護）。看護バイトの夜勤は希望(S.requests)側にあるため看護に加算
 function nightPairDay(data,y,m,d){
@@ -1000,7 +1001,7 @@ function renderStaffSchedule(y,m,sid){
       const w=dow(y,m,d),hol=isHoliday(y,m,d);
       const sh=(schData[s.id]||{})[d]||'';
       const colCls=w===6?'sat-col':(w===0||hol)?'sun-col':'';
-      h+=`<td class="${colCls}"${isMe?' style="background:#FFF6C2"':''}>${shBadge(sh)}</td>`;
+      h+=`<td class="${colCls}"${isMe?' style="background:#FFF6C2"':''}>${shBadgeFor(s,sh)}</td>`;
     }
     h+=`</tr>`;
   });
@@ -1491,7 +1492,7 @@ function renderSchTab(y,m,data){
     let ko=0,yu=0,ni=0,ya=0,ak=0;
     for(let d=1;d<=days;d++){
       const sh=(data[sid]||{})[d]||'';
-      if(sh==='休み'||sh==='希望休')ko++;else if(sh==='有給')yu++;else if(sh==='日勤'||sh==='A勤'||sh==='P勤'||sh==='研修')ni++;
+      if(sh==='休み'||sh==='希望休')ko++;else if(sh==='有給')yu++;else if(sh==='日勤'||sh==='A勤'||sh==='P勤'||sh==='研修'||sh==='AMさくら'||sh==='PMさくら'||sh==='AM外部'||sh==='PM外部')ni++;
       else if(sh==='夜勤')ya++;else if(sh==='夜勤明け')ak++;
     }
     return{ko,yu,ni,ya,ak};
@@ -1548,7 +1549,7 @@ function renderSchTab(y,m,data){
         const isHiKyu=_reqsHi.includes(d)&&_rtHi[d]!=='nenkyuu';
         let colCls=w===6?'sat-col':(w===0||hol)?'sun-col':'';
         const cellStyle=isViol?'background:#FFD6E0!important;':((isHiKyu&&sh==='休み')?'background:#FFE680!important;':'');
-        const cellInner=(isHiKyu&&sh==='休み'&&!isViol)?'<span style="color:#000;font-weight:700;font-size:11px">希休</span>':shBadge(sh);
+        const cellInner=(isHiKyu&&sh==='休み'&&!isViol)?'<span style="color:#000;font-weight:700;font-size:11px">希休</span>':shBadgeFor(s,sh);
         return `<td class="${colCls}" style="${cellStyle}" onclick="openEdit(event,'${s.id}',${d})" title="${isViol?'⚠️条件違反（手動修正してください）':(isHiKyu?'希望休':'')}">${cellInner}${isViol?'<span style="font-size:7px;color:#A32D2D;display:block">要修正</span>':''}</td>`;
       }).join('')}
       <td class="sc-cell">${ct.ko}</td>
@@ -1592,7 +1593,8 @@ function renderSchTab(y,m,data){
     h+=cntRow('施設スタッフ', bdArr.map(b=>b.shisetsu), '#7B1FA2', false);
     h+=cntRow('訪問看護（外部）', bdArr.map(b=>b.hvGai), '#5B3B9C', false);
     h+=cntRow('訪問介護', bdArr.map(b=>b.houmon), 'var(--gr-dk)', false);
-    h+=cntRow('合計', bdArr.map(b=>b.total), '#111', false);
+    h+=cntRow('施設内合計', bdArr.map(b=>b.inTotal), '#111', false);
+    h+=cntRow('総合計', bdArr.map(b=>b.total), '#111', false);
     h+=nightRow('夜勤（看護＋介護）', npArr);
   }
   h+=`</tbody></table></div></div>`;
@@ -2363,6 +2365,10 @@ function shBadge(sh){
     'P勤':'<span class="sd" style="background:#B3D4F7;color:#0C447C">P</span>',
     '研修':'<span class="sd" style="background:#FCE3B4;color:#8A5A00">研</span>',
     '外部':'<span class="sd" style="background:#D7C7F0;color:#4A2C8F">外</span>',
+    'AMさくら':'<span class="sd" style="background:#FDE9D9;color:#8A3B00">さAM</span>',
+    'PMさくら':'<span class="sd" style="background:#FDE9D9;color:#8A3B00">さPM</span>',
+    'AM外部':'<span class="sd" style="background:#D7C7F0;color:#4A2C8F">外AM</span>',
+    'PM外部':'<span class="sd" style="background:#D7C7F0;color:#4A2C8F">外PM</span>',
     '夜勤':'<span class="sn">夜</span>',
     '夜勤明け':'<span class="sa">明</span>',
     '休み':'<span class="sr">休</span>',
@@ -2371,6 +2377,11 @@ function shBadge(sh){
     'バースデー':'<span class="sb">バ</span>',
     'リフレッシュ':'<span class="sl">リ</span>',
   }[sh]||sh;
+}
+// スタッフ区分を加味したバッジ：兼務（施設内＋外部）は施設内日勤を「さ」で表記（外部はそのまま「外」）
+function shBadgeFor(s,sh){
+  if(s&&isKenmuStaff(s)&&sh==='日勤') return '<span class="sd" style="background:#FDE9D9;color:#8A3B00">さ</span>';
+  return shBadge(sh);
 }
 
 // ============================================================
@@ -3202,7 +3213,7 @@ function openEditForce(sid,d){
   </div>`;
 }
 
-function shiftIcon(sh){return{'日勤':'🌤','A勤':'🌅','P勤':'🌇','研修':'📚','外部':'🏠','夜勤':'🌙','夜勤明け':'🌄','有給':'🌿','休み':'💤','希望休':'📌','空白':'⬜'}[sh]||'📝';}
+function shiftIcon(sh){return{'日勤':'🌤','A勤':'🌅','P勤':'🌇','研修':'📚','外部':'🏠','AMさくら':'🌅','PMさくら':'🌇','AM外部':'🏠','PM外部':'🏠','夜勤':'🌙','夜勤明け':'🌄','有給':'🌿','休み':'💤','希望休':'📌','空白':'⬜'}[sh]||'📝';}
 // 外部主任モード用：外部シフトのみの編集モーダル
 function openEditExternal(sid,d){
   const s=S.staffList.find(x=>x.id===sid);
@@ -3593,15 +3604,15 @@ async function exportExcelByType(staffType){
   // 公式様式の職種名・資格名は種別定義(job/lic)から取得（新種別も自動対応）
   const JOB_NAME=t=>jobNameOf(t);
   const LIC=t=>licNameOf(t);
-  const shiftHrs={'日勤':8.0,'A勤':4.0,'P勤':4.0,'研修':8.0,'外部':8.0,'夜勤':8.0,'夜勤明け':8.0,'休み':0,'希望休':0,'有給':0,'空白':0};
+  const shiftHrs={'日勤':8.0,'A勤':4.0,'P勤':4.0,'研修':8.0,'外部':8.0,'AMさくら':8.0,'PMさくら':8.0,'AM外部':8.0,'PM外部':8.0,'夜勤':8.0,'夜勤明け':8.0,'休み':0,'希望休':0,'有給':0,'空白':0};
   const dayHoursOf=s=>{const v=parseFloat(s&&s.dayHours);return (isFinite(v)&&v>0)?v:8.0;};
   const hoursFor=(s,sh)=>{
     if(isCaseShift(sh)) return caseHours(s,sh);
-    if(sh==='日勤'||sh==='外部'||sh==='バースデー'||sh==='リフレッシュ') return dayHoursOf(s);
+    if(sh==='日勤'||sh==='外部'||sh==='AMさくら'||sh==='PMさくら'||sh==='AM外部'||sh==='PM外部'||sh==='バースデー'||sh==='リフレッシュ') return dayHoursOf(s);
     return shiftHrs[sh]||0;
   };
   // 日/夜の記号マップ（職員向けシート用）
-  const shiftSym={'日勤':'日','A勤':'日','P勤':'日','研修':'研','夜勤':'夜','夜勤明け':'明','休み':'休','希望休':'休','有給':'休','バースデー':'日','リフレッシュ':'日','空白':''};
+  const shiftSym={'日勤':'日','A勤':'日','P勤':'日','研修':'研','外部':'日','AMさくら':'日','PMさくら':'日','AM外部':'日','PM外部':'日','夜勤':'夜','夜勤明け':'明','休み':'休','希望休':'休','有給':'休','バースデー':'日','リフレッシュ':'日','空白':''};
   let overflow=false;
 
   // ===== XMLヘルパ（セル値のみ差し替え＝テンプレの書式を1バイトも壊さない） =====
@@ -3773,21 +3784,25 @@ function printPDFScoped(scope){
   const staffForPdf=S.staffList.filter(s=> scope==='internal'?(!isGaibuStaff(s)||hasInternalShift(s)): scope==='external'?hasExternal(s): true);
   // 外部PDFでは兼務・外部専従の『外部』以外の実働日を「さ」（施設内）で表示（休・有・空欄はそのまま）
   const dispOf=(s,sh)=>{
-    if(scope!=='external'||!hasExternal(s)) return sh;
-    if(sh==='外部') return '外部';
-    if(sh===''||sh==='空白'||sh==='休み'||sh==='希望休'||sh==='有給') return sh;
-    return 'さ';
+    if(scope==='external'&&hasExternal(s)){
+      if(sh==='外部'||sh==='AM外部'||sh==='PM外部') return sh;   // 外部系はそのまま
+      if(sh===''||sh==='空白'||sh==='休み'||sh==='希望休'||sh==='有給') return sh;
+      return 'さ';                                               // 施設内勤務は「さ」
+    }
+    // 全体・施設内スコープ：兼務は施設内日勤を「さ」で表記（外部は「外」のまま）
+    if(isKenmuStaff(s)&&sh==='日勤') return 'さ';
+    return sh;
   };
   const wl=['日','月','火','水','木','金','土'];
-  const shBg=sh=>isCaseShift(sh)?'#E8DEF8':({'日勤':'#E6F1FB','A勤':'#C8E6FA','P勤':'#B3D4F7','研修':'#FCE3B4','外部':'#D7C7F0','夜勤':'#3C3489','夜勤明け':'#EF9F27','有給':'#EAF3DE','休み':'#F0F0F0','希望休':'#FDE5A6','バースデー':'#FFD700','リフレッシュ':'#87CEEB','さ':'#FDE9D9','空白':'#fff'}[sh]||'#fff');
-  const shFg=sh=>isCaseShift(sh)?'#4527A0':({'夜勤':'#EEEDFE','夜勤明け':'#2d1c00','日勤':'#0C447C','A勤':'#0C447C','P勤':'#0C447C','研修':'#8A5A00','外部':'#4A2C8F','有給':'#27500A','休み':'#888','希望休':'#7A5600','バースデー':'#000','リフレッシュ':'#FFEB3B','さ':'#8A3B00'}[sh]||'#333');
-  const shLbl=sh=>isCaseShift(sh)?caseNum(sh)+'件':({'日勤':'日','A勤':'A','P勤':'P','研修':'研','外部':'外','夜勤':'夜','夜勤明け':'明','休み':'休','希望休':'希','有給':'有','バースデー':'バ','リフレッシュ':'リ','さ':'さ','空白':''}[sh]||'');
+  const shBg=sh=>isCaseShift(sh)?'#E8DEF8':({'日勤':'#E6F1FB','A勤':'#C8E6FA','P勤':'#B3D4F7','研修':'#FCE3B4','外部':'#D7C7F0','AMさくら':'#FDE9D9','PMさくら':'#FDE9D9','AM外部':'#D7C7F0','PM外部':'#D7C7F0','夜勤':'#3C3489','夜勤明け':'#EF9F27','有給':'#EAF3DE','休み':'#F0F0F0','希望休':'#FDE5A6','バースデー':'#FFD700','リフレッシュ':'#87CEEB','さ':'#FDE9D9','空白':'#fff'}[sh]||'#fff');
+  const shFg=sh=>isCaseShift(sh)?'#4527A0':({'夜勤':'#EEEDFE','夜勤明け':'#2d1c00','日勤':'#0C447C','A勤':'#0C447C','P勤':'#0C447C','研修':'#8A5A00','外部':'#4A2C8F','AMさくら':'#8A3B00','PMさくら':'#8A3B00','AM外部':'#4A2C8F','PM外部':'#4A2C8F','有給':'#27500A','休み':'#888','希望休':'#7A5600','バースデー':'#000','リフレッシュ':'#FFEB3B','さ':'#8A3B00'}[sh]||'#333');
+  const shLbl=sh=>isCaseShift(sh)?caseNum(sh)+'件':({'日勤':'日','A勤':'A','P勤':'P','研修':'研','外部':'外','AMさくら':'さAM','PMさくら':'さPM','AM外部':'外AM','PM外部':'外PM','夜勤':'夜','夜勤明け':'明','休み':'休','希望休':'希','有給':'有','バースデー':'バ','リフレッシュ':'リ','さ':'さ','空白':''}[sh]||'');
 
   function counts(sid){
     let ko=0,yu=0,ni=0,ya=0,ak=0;
     for(let d=1;d<=days;d++){
       const sh=(schData[sid]||{})[d]||'';
-      if(sh==='休み'||sh==='希望休')ko++;else if(sh==='有給')yu++;else if(sh==='日勤'||sh==='A勤'||sh==='P勤'||sh==='研修')ni++;
+      if(sh==='休み'||sh==='希望休')ko++;else if(sh==='有給')yu++;else if(sh==='日勤'||sh==='A勤'||sh==='P勤'||sh==='研修'||sh==='AMさくら'||sh==='PMさくら'||sh==='AM外部'||sh==='PM外部')ni++;
       else if(sh==='夜勤')ya++;else if(sh==='夜勤明け')ak++;
     }
     return{ko,yu,ni,ya,ak};
@@ -3869,7 +3884,8 @@ function printPDFScoped(scope){
     +pdfCntRow('施設スタッフ',bdArrP.map(b=>b.shisetsu),false,'#7B1FA2')
     +pdfCntRow('訪問看護（外部）',bdArrP.map(b=>b.hvGai),false,'#5B3B9C')
     +pdfCntRow('訪問介護',bdArrP.map(b=>b.houmon),false,'#3B6D11')
-    +pdfCntRow('合計',bdArrP.map(b=>b.total),false,'#111')
+    +pdfCntRow('施設内合計',bdArrP.map(b=>b.inTotal),false,'#111')
+    +pdfCntRow('総合計',bdArrP.map(b=>b.total),false,'#111')
     +pdfNightRow('夜勤（看護＋介護）',npArrP));
 
   const win=window.open('','_blank');

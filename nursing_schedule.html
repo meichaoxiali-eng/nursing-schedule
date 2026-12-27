@@ -341,7 +341,7 @@ const DEFAULT_STAFF=[
   {id:'k-san',name:'Kさん（介護）',type:'care',nightOk:true,weekendOff:false,nightMax:4,dayOnly:false,nightCenter:false,nightOnly:false,isKanri:false,empType:'A',employment:'fulltime'},
 ];
 
-const SHIFTS=['日勤','A勤','P勤','研修','外部','夜勤','夜勤明け','休み','有給','バースデー','リフレッシュ','空白'];
+const SHIFTS=['日勤','A勤','P勤','研修','外部','夜勤','夜勤明け','休み','希望休','有給','バースデー','リフレッシュ','空白'];
 // ── 職種の定義（看護グループ→介護グループの順で表示） ──
 // job = Excel「職種」欄 / lic = Excel「資格」欄（公式プルダウンに準拠した正式名称）
 const JOB_TYPES=[
@@ -370,6 +370,23 @@ const hasExternal=s=>isGaibuStaff(s)||isKenmuStaff(s);
 const WORKSCOPE_LBL={internal:'施設内専従',both:'兼務（施設内＋外部）',external:'外部専従'};
 const jobNameOf=t=>(JOB_TYPES.find(x=>x.v===t)||{}).job||'看護職員';
 const licNameOf=t=>{const o=JOB_TYPES.find(x=>x.v===t);return o?(o.lic||''):'';};
+// ── 希望休の勤務帯競合判定 ──
+// 夜帯専従＝夜勤専従(nightCenter)または夜勤のみ(nightOnly)。日帯専従＝日勤のみ(dayOnly)。
+// 同じ勤務帯の同職種どうしが同じ日に休むと人員が不足する＝競合。
+// 夜帯↔日帯は勤務帯が重ならないので同日休みOK（夜勤専従と日勤専従の重複は問題なし）。
+const isNightBandStaff=s=>!!(s&&(s.nightOnly||s.nightCenter));
+const isDayBandStaff=s=>!!(s&&s.dayOnly);
+const reqNoCompete=(a,b)=>(isNightBandStaff(a)&&isDayBandStaff(b))||(isDayBandStaff(a)&&isNightBandStaff(b));
+const reqGrpOf=t=>isCareType(t)?'care':t; // 介護系はすべて介護グループ
+// y年m月d日に、スタッフsid と希望休が競合する同職種スタッフの配列
+function reqConflictStaff(y,m,sid,day){
+  const self=S.staffList.find(x=>x.id===sid);
+  if(!self) return [];
+  return S.staffList.filter(s=>s.id!==sid
+    && reqGrpOf(s.type)===reqGrpOf(self.type)
+    && !reqNoCompete(self,s)
+    && getReqs(y,m,s.id).includes(day));
+}
 const TYPE_VALUES=JOB_TYPES.map(t=>t.v);
 const typeLbl=t=>(JOB_TYPES.find(x=>x.v===t)||{lbl:t}).lbl;
 const typeCls=t=>(JOB_TYPES.find(x=>x.v===t)||{cls:'ns'}).cls;
@@ -447,6 +464,41 @@ function dayStaffCount(data,d){
 function dayCountByGroup(data,d,grp){
   const types = grp==='care' ? CARE_TYPES : ['nurse'];
   return S.staffList.filter(s=>countsAsDayStaff(s)&&types.includes(s.type)&&isDayShift((data[s.id]||{})[d])).length;
+}
+// ── 人数内訳（訪問看護(施設内)／施設スタッフ／訪問看護(外部)／訪問介護）──
+const grpOfType=t=>(JOB_TYPES.find(x=>x.v===t)||{}).grp;
+const isNurseGrp=s=>grpOfType(s.type)==='nurse';
+const isCareGrp=s=>grpOfType(s.type)==='care';
+const isFacilityStaff=s=>!!(s&&s.facilityStaff);  // 「施設スタッフ」指定
+// その日の人数内訳を返す（日勤帯=日勤/A勤/P勤、外部=外部訪問）
+// 看護の施設内/外部は勤務区分で固定：外部専従→外部、施設内専従→施設内、兼務のみその日のシフトで判定
+function breakdownDay(data,d){
+  let hvIn=0, shisetsu=0, hvGai=0, houmon=0;
+  S.staffList.forEach(s=>{
+    if(!countsAsDayStaff(s)) return;              // バイト・件数制は人数に数えない
+    const sh=(data[s.id]||{})[d]||'';
+    const dayWork=isDayShift(sh), extWork=(sh==='外部');
+    if(!dayWork&&!extWork) return;                // 休み・夜勤・明け・有給・希望休等は除外
+    if(isFacilityStaff(s)){ shisetsu++; return; } // 施設スタッフ指定は最優先で施設スタッフに計上
+    if(isNurseGrp(s)){
+      const sc=workScopeOf(s);
+      if(sc==='external') hvGai++;
+      else if(sc==='internal') hvIn++;
+      else extWork?hvGai++:hvIn++;                // 兼務はその日のシフトで判定
+    } else if(isCareGrp(s)){
+      houmon++;
+    }
+  });
+  return {hvIn, shisetsu, hvGai, houmon, total:hvIn+shisetsu+hvGai+houmon};
+}
+// その日の夜勤人数（看護／介護）。看護バイトの夜勤は希望(S.requests)側にあるため看護に加算
+function nightPairDay(data,y,m,d){
+  let nn=0,nc=0;
+  S.staffList.forEach(s=>{
+    if((data[s.id]||{})[d]==='夜勤'){ if(isCareGrp(s)) nc++; else if(isNurseGrp(s)) nn++; return; }
+    if(s.type==='bait' && (S.requests[brk(y,m,s.id)]||{})[d]==='夜勤') nn++;
+  });
+  return {nurse:nn,care:nc};
 }
 const PW='sakura2024';        // 管理者（看護・介護管理者）＝全体編集可
 const EXT_PW='gaibu2024';      // 外部訪問看護主任＝外部シフトのみ編集可
@@ -1005,16 +1057,9 @@ function openReqTypeModal(day,skipWarn){
     showFlash(`希望休は月${MAX_REQ}日までです。すでに${reqs.length}日登録されています。`,'ab');
     return;
   }
-  // 同職種の重複チェック（看護・介護それぞれ同じ日は1人まで／週休・年休とも対象）
-  const _self=S.staffList.find(s=>s.id===sid);
-  const _grp=t=>isCareType(t)?'care':t; // 介護系はすべて介護グループ
-  // 日勤に全く入らない方（夜勤のみ運用＝nightOnly、または夜勤専従パート）と、
-  // 日勤専従（日勤のみ）は勤務帯が重ならないので重複にしない。
-  // ※夜勤専従でも正社員は日勤に入ることがあるため、日勤専従との重複チェックは残す。
-  const _neverDay=s=>!!(s.nightOnly||(s.nightCenter&&s.employment==='part'));
-  const _dayOnlyWk=s=>!!s.dayOnly;
-  const _noCompete=(a,b)=>(_neverDay(a)&&_dayOnlyWk(b))||(_dayOnlyWk(a)&&_neverDay(b));
-  const _conf=S.staffList.filter(s=>s.id!==sid&&_grp(s.type)===_grp(_self.type)&&!_noCompete(_self,s)&&getReqs(y,m,s.id).includes(day));
+  // 同職種の重複チェック（勤務帯が重なる同職種は同じ日に1人まで／週休・年休とも対象）
+  // 夜勤専従どうし・日勤どうしは同日NG。夜勤専従↔日勤専従など勤務帯が異なる場合は同日OK。
+  const _conf=reqConflictStaff(y,m,sid,day);
   if(_conf.length>=1){
     const _names=_conf.map(s=>s.name).join('・');
     document.getElementById('modal-area').innerHTML=`
@@ -1336,7 +1381,24 @@ function renderAdmin(){
 
 function renderReqList(y,m){
   const days=dim(y,m);
+  // 既存の希望休で勤務帯が重複している日を検出（夜勤専従どうし等）
+  const _conflicts=[];
+  ['nurse','care'].forEach(g=>{
+    const grpStaff=S.staffList.filter(s=>s.type!=='bait'&&reqGrpOf(s.type)===g);
+    for(let d=1;d<=days;d++){
+      const offStaff=grpStaff.filter(s=>getReqs(y,m,s.id).includes(d));
+      const bad=new Set();
+      for(let i=0;i<offStaff.length;i++)for(let j=i+1;j<offStaff.length;j++){
+        if(!reqNoCompete(offStaff[i],offStaff[j])){ bad.add(offStaff[i].name); bad.add(offStaff[j].name); }
+      }
+      if(bad.size) _conflicts.push({g,d,names:[...bad]});
+    }
+  });
   let h=`<div class="card"><div class="card-t">全スタッフ希望休一覧・手動入力</div>
+    ${_conflicts.length?`<div style="background:#FCEBEB;border:1px solid #F7C1C1;border-radius:10px;padding:10px 12px;font-size:12px;color:#791F1F;line-height:1.7;margin-bottom:10px">
+      ⚠️ <strong>勤務帯が重複する希望休があります</strong><br>同じ勤務帯の同職種（夜勤専従どうし・日勤どうし）が同じ日に休むと、その日の夜勤等が組めません。下記の日を調整してください：<br>
+      ${_conflicts.map(c=>`・<strong>${c.g==='nurse'?'看護':'介護'}</strong> ${m+1}/${c.d}：${c.names.join('・')}`).join('<br>')}
+    </div>`:''}
     <div class="ib" style="margin-bottom:10px">📝 各スタッフの名前横の「編集」から希望休を手動で追加・削除できます</div>`;
   JOB_TYPES.filter(t=>S.staffList.some(s=>s.type===t.v)).forEach(t=>{
     const type=t.v,lbl=t.lbl,cls=t.cls;
@@ -1429,7 +1491,7 @@ function renderSchTab(y,m,data){
     let ko=0,yu=0,ni=0,ya=0,ak=0;
     for(let d=1;d<=days;d++){
       const sh=(data[sid]||{})[d]||'';
-      if(sh==='休み')ko++;else if(sh==='有給')yu++;else if(sh==='日勤'||sh==='A勤'||sh==='P勤'||sh==='研修')ni++;
+      if(sh==='休み'||sh==='希望休')ko++;else if(sh==='有給')yu++;else if(sh==='日勤'||sh==='A勤'||sh==='P勤'||sh==='研修')ni++;
       else if(sh==='夜勤')ya++;else if(sh==='夜勤明け')ak++;
     }
     return{ko,yu,ni,ya,ak};
@@ -1513,10 +1575,25 @@ function renderSchTab(y,m,data){
     }).join('')}
     <td class="cnt-c" colspan="5"></td>
   </tr>`;
+  const bdArr=Array.from({length:days},(_,i)=>breakdownDay(data,i+1));
+  const npArr=Array.from({length:days},(_,i)=>nightPairDay(data,y,m,i+1));
+  const nightRow=(label,arr)=>`<tr>
+    <td class="fn cnt-label" style="color:#3C3489">${label}</td>
+    ${arr.map((np,i)=>{
+      const d=i+1,w=dow(y,m,d),hol=isHoliday(y,m,d);
+      let colCls='cnt-c';
+      if(w===6)colCls+=' sat-col'; else if(w===0||hol)colCls+=' sun-col';
+      return `<td class="${colCls}" style="color:#3C3489;font-weight:700;cursor:default">${np.nurse}+${np.care}</td>`;
+    }).join('')}
+    <td class="cnt-c" colspan="5"></td>
+  </tr>`;
   if(!S.extMode){
-    h+=cntRow('看護', nurseArr, 'var(--bl-dk)', false);
-    h+=cntRow('介護職員（訪問介護員）', careArr, 'var(--gr-dk)', false);
-    h+=cntRow('合計（必要数）', totalArr, '', true);
+    h+=cntRow('訪問看護（施設内）', bdArr.map(b=>b.hvIn), 'var(--bl-dk)', false);
+    h+=cntRow('施設スタッフ', bdArr.map(b=>b.shisetsu), '#7B1FA2', false);
+    h+=cntRow('訪問看護（外部）', bdArr.map(b=>b.hvGai), '#5B3B9C', false);
+    h+=cntRow('訪問介護', bdArr.map(b=>b.houmon), 'var(--gr-dk)', false);
+    h+=cntRow('合計', bdArr.map(b=>b.total), '#111', false);
+    h+=nightRow('夜勤（看護＋介護）', npArr);
   }
   h+=`</tbody></table></div></div>`;
 
@@ -2137,6 +2214,23 @@ function adminTogReq(sid,day,type){
     saveReqTypes(y,m,sid,rtypes);
     openReqEdit(sid);
   } else {
+    // 勤務帯が重なる同職種スタッフと同日希望休 → 不可（夜勤専従どうし等）
+    const conf=reqConflictStaff(y,m,sid,day);
+    if(conf.length>=1){
+      const names=conf.map(s=>s.name).join('・');
+      document.getElementById('modal-area').innerHTML=`
+      <div style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:600;display:flex;align-items:center;justify-content:center;padding:16px" onclick="document.getElementById('modal-area').innerHTML='';openReqEdit('${sid}')">
+        <div style="background:#fff;border-radius:16px;padding:22px 18px;width:100%;max-width:360px" onclick="event.stopPropagation()">
+          <div style="text-align:center;font-size:32px;margin-bottom:8px">⚠️</div>
+          <div style="font-size:15px;font-weight:600;text-align:center;margin-bottom:12px">${m+1}月${day}日は希望休を入れられません</div>
+          <div style="background:#FCEBEB;border:1px solid #F7C1C1;border-radius:10px;padding:12px 14px;font-size:13px;color:#791F1F;line-height:1.7;margin-bottom:16px">
+            ${names}さんと勤務帯が重複しています。<br>同じ勤務帯（夜勤専従どうし・日勤どうし）の同職種が同じ日に休むと人員が足りず勤務表が組めません。別の日に調整してください。<br><span style="color:#555">※夜勤専従と日勤専従など、勤務帯が異なる場合の重複は問題ありません。</span>
+          </div>
+          <button onclick="document.getElementById('modal-area').innerHTML='';openReqEdit('${sid}')" style="display:block;width:100%;padding:12px;background:#185FA5;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">OK</button>
+        </div>
+      </div>`;
+      return;
+    }
     // 管理者は種別選択モーダルを出す
     openAdminReqTypeModal(sid,day);
   }
@@ -3091,7 +3185,7 @@ function openEditForce(sid,d){
         <div style="font-size:10px;color:var(--txt3);margin-bottom:8px">※0件にすると「休み」になります。Excelには自動で時間換算されます（例：3件×${mins}分＝${Math.round(3*mins/60*10)/10}時間）</div>
         <button class="bp" onclick="setCaseShift('${sid}',${d})">保存する</button>
         <div class="sep2"></div>
-        ${['休み','有給','バースデー','リフレッシュ','空白'].map(sh=>`<button class="shift-btn" onclick="setShift('${sid}',${d},'${sh}')" style="${curShift===sh?'background:#E6F1FB;border:1.5px solid #185FA5;font-weight:600':''}">${shiftIcon(sh)}&nbsp; ${sh}</button>`).join('')}
+        ${['休み','希望休','有給','バースデー','リフレッシュ','空白'].map(sh=>`<button class="shift-btn" onclick="setShift('${sid}',${d},'${sh}')" style="${curShift===sh?'background:#E6F1FB;border:1.5px solid #185FA5;font-weight:600':''}">${shiftIcon(sh)}&nbsp; ${sh}</button>`).join('')}
         <button class="shift-btn" onclick="closeModal()" style="color:var(--txt2);background:#f5f5f5">キャンセル</button>
       </div>
     </div>`;
@@ -3108,7 +3202,7 @@ function openEditForce(sid,d){
   </div>`;
 }
 
-function shiftIcon(sh){return{'日勤':'🌤','A勤':'🌅','P勤':'🌇','研修':'📚','外部':'🏠','夜勤':'🌙','夜勤明け':'🌄','有給':'🌿','休み':'💤','空白':'⬜'}[sh]||'📝';}
+function shiftIcon(sh){return{'日勤':'🌤','A勤':'🌅','P勤':'🌇','研修':'📚','外部':'🏠','夜勤':'🌙','夜勤明け':'🌄','有給':'🌿','休み':'💤','希望休':'📌','空白':'⬜'}[sh]||'📝';}
 // 外部主任モード用：外部シフトのみの編集モーダル
 function openEditExternal(sid,d){
   const s=S.staffList.find(x=>x.id===sid);
@@ -3308,6 +3402,7 @@ function staffForm(s){
   <label class="chk"><input type="checkbox" id="sf-nightcenter"${v.nightCenter?' checked':''}> 夜勤専従（夜勤中心）</label>
   <label class="chk"><input type="checkbox" id="sf-nightonly"${v.nightOnly?' checked':''}> 夜勤のみ（バイト等）</label>
   <label class="chk"><input type="checkbox" id="sf-iskanri"${v.isKanri?' checked':''}> 管理者（日勤連勤5日まで）</label>
+  <label class="chk"><input type="checkbox" id="sf-facility"${v.facilityStaff?' checked':''}> 施設スタッフ（人数内訳で「施設スタッフ」に計上）</label>
   <div class="row-f" style="margin-top:8px">
     <label style="font-size:12px;color:var(--txt2);margin-right:8px">勤務形態区分</label>
     <select id="sf-emptype" style="flex:1;padding:8px;border:1px solid var(--border);border-radius:8px;background:#fafafa;font-size:13px">
@@ -3391,6 +3486,7 @@ function addStaff(){
     nightCenter:document.getElementById('sf-nightcenter').checked,
     nightOnly:document.getElementById('sf-nightonly').checked,
     isKanri:document.getElementById('sf-iskanri').checked,
+    facilityStaff:document.getElementById('sf-facility')?.checked||false,
     empType:document.getElementById('sf-emptype')?.value||'A',
     employment:document.getElementById('sf-employment')?.value||'fulltime',
     workHours:document.getElementById('sf-workhours')?.value.trim()||'',
@@ -3416,6 +3512,7 @@ function editStaff(sid){
     nightCenter:document.getElementById('sf-nightcenter').checked,
     nightOnly:document.getElementById('sf-nightonly').checked,
     isKanri:document.getElementById('sf-iskanri').checked,
+    facilityStaff:document.getElementById('sf-facility')?.checked||false,
     workHours:document.getElementById('sf-workhours')?.value.trim()||'',
     dayHours:parseFloat(document.getElementById('sf-dayhours')?.value)||8,
     weeklyWorkDays:parseInt(document.getElementById('sf-weeklydays')?.value)||0,
@@ -3496,7 +3593,7 @@ async function exportExcelByType(staffType){
   // 公式様式の職種名・資格名は種別定義(job/lic)から取得（新種別も自動対応）
   const JOB_NAME=t=>jobNameOf(t);
   const LIC=t=>licNameOf(t);
-  const shiftHrs={'日勤':8.0,'A勤':4.0,'P勤':4.0,'研修':8.0,'外部':8.0,'夜勤':8.0,'夜勤明け':8.0,'休み':0,'有給':0,'空白':0};
+  const shiftHrs={'日勤':8.0,'A勤':4.0,'P勤':4.0,'研修':8.0,'外部':8.0,'夜勤':8.0,'夜勤明け':8.0,'休み':0,'希望休':0,'有給':0,'空白':0};
   const dayHoursOf=s=>{const v=parseFloat(s&&s.dayHours);return (isFinite(v)&&v>0)?v:8.0;};
   const hoursFor=(s,sh)=>{
     if(isCaseShift(sh)) return caseHours(s,sh);
@@ -3504,7 +3601,7 @@ async function exportExcelByType(staffType){
     return shiftHrs[sh]||0;
   };
   // 日/夜の記号マップ（職員向けシート用）
-  const shiftSym={'日勤':'日','A勤':'日','P勤':'日','研修':'研','夜勤':'夜','夜勤明け':'明','休み':'休','有給':'休','バースデー':'日','リフレッシュ':'日','空白':''};
+  const shiftSym={'日勤':'日','A勤':'日','P勤':'日','研修':'研','夜勤':'夜','夜勤明け':'明','休み':'休','希望休':'休','有給':'休','バースデー':'日','リフレッシュ':'日','空白':''};
   let overflow=false;
 
   // ===== XMLヘルパ（セル値のみ差し替え＝テンプレの書式を1バイトも壊さない） =====
@@ -3678,19 +3775,19 @@ function printPDFScoped(scope){
   const dispOf=(s,sh)=>{
     if(scope!=='external'||!hasExternal(s)) return sh;
     if(sh==='外部') return '外部';
-    if(sh===''||sh==='空白'||sh==='休み'||sh==='有給') return sh;
+    if(sh===''||sh==='空白'||sh==='休み'||sh==='希望休'||sh==='有給') return sh;
     return 'さ';
   };
   const wl=['日','月','火','水','木','金','土'];
-  const shBg=sh=>isCaseShift(sh)?'#E8DEF8':({'日勤':'#E6F1FB','A勤':'#C8E6FA','P勤':'#B3D4F7','研修':'#FCE3B4','外部':'#D7C7F0','夜勤':'#3C3489','夜勤明け':'#EF9F27','有給':'#EAF3DE','休み':'#F0F0F0','バースデー':'#FFD700','リフレッシュ':'#87CEEB','さ':'#FDE9D9','空白':'#fff'}[sh]||'#fff');
-  const shFg=sh=>isCaseShift(sh)?'#4527A0':({'夜勤':'#EEEDFE','夜勤明け':'#2d1c00','日勤':'#0C447C','A勤':'#0C447C','P勤':'#0C447C','研修':'#8A5A00','外部':'#4A2C8F','有給':'#27500A','休み':'#888','バースデー':'#000','リフレッシュ':'#FFEB3B','さ':'#8A3B00'}[sh]||'#333');
-  const shLbl=sh=>isCaseShift(sh)?caseNum(sh)+'件':({'日勤':'日','A勤':'A','P勤':'P','研修':'研','外部':'外','夜勤':'夜','夜勤明け':'明','休み':'休','有給':'有','バースデー':'バ','リフレッシュ':'リ','さ':'さ','空白':''}[sh]||'');
+  const shBg=sh=>isCaseShift(sh)?'#E8DEF8':({'日勤':'#E6F1FB','A勤':'#C8E6FA','P勤':'#B3D4F7','研修':'#FCE3B4','外部':'#D7C7F0','夜勤':'#3C3489','夜勤明け':'#EF9F27','有給':'#EAF3DE','休み':'#F0F0F0','希望休':'#FDE5A6','バースデー':'#FFD700','リフレッシュ':'#87CEEB','さ':'#FDE9D9','空白':'#fff'}[sh]||'#fff');
+  const shFg=sh=>isCaseShift(sh)?'#4527A0':({'夜勤':'#EEEDFE','夜勤明け':'#2d1c00','日勤':'#0C447C','A勤':'#0C447C','P勤':'#0C447C','研修':'#8A5A00','外部':'#4A2C8F','有給':'#27500A','休み':'#888','希望休':'#7A5600','バースデー':'#000','リフレッシュ':'#FFEB3B','さ':'#8A3B00'}[sh]||'#333');
+  const shLbl=sh=>isCaseShift(sh)?caseNum(sh)+'件':({'日勤':'日','A勤':'A','P勤':'P','研修':'研','外部':'外','夜勤':'夜','夜勤明け':'明','休み':'休','希望休':'希','有給':'有','バースデー':'バ','リフレッシュ':'リ','さ':'さ','空白':''}[sh]||'');
 
   function counts(sid){
     let ko=0,yu=0,ni=0,ya=0,ak=0;
     for(let d=1;d<=days;d++){
       const sh=(schData[sid]||{})[d]||'';
-      if(sh==='休み')ko++;else if(sh==='有給')yu++;else if(sh==='日勤'||sh==='A勤'||sh==='P勤'||sh==='研修')ni++;
+      if(sh==='休み'||sh==='希望休')ko++;else if(sh==='有給')yu++;else if(sh==='日勤'||sh==='A勤'||sh==='P勤'||sh==='研修')ni++;
       else if(sh==='夜勤')ya++;else if(sh==='夜勤明け')ak++;
     }
     return{ko,yu,ni,ya,ak};
@@ -3756,9 +3853,24 @@ function printPDFScoped(scope){
     }).join('')}
     <td colspan="5" style="border:0.5px solid #bbb;background:#e8e8e8"></td>
   </tr>`;
-  const dayCntRow=scope==='external'?'':(pdfCntRow('看護',nurseArrP,false,'#185FA5')
-    +pdfCntRow('介護職員（訪問介護員）',careArrP,false,'#3B6D11')
-    +pdfCntRow('合計（必要数）',totalArrP,true,''));
+  const bdArrP=Array.from({length:days},(_,i)=>breakdownDay(schData,i+1));
+  const npArrP=Array.from({length:days},(_,i)=>nightPairDay(schData,y,m,i+1));
+  const pdfNightRow=(label,arr)=>`<tr>
+    <td style="border:0.5px solid #bbb;padding:1px 3px;font-size:8px;background:#e8e8e8;font-weight:700;color:#3C3489">${label}</td>
+    ${arr.map((np,i)=>{
+      const d=i+1,w=dow(y,m,d),hol=isHoliday(y,m,d);
+      const bg=w===6?'rgba(24,95,165,.1)':(w===0||hol)?'rgba(163,45,45,.1)':'#f9f9f9';
+      return `<td style="border:0.5px solid #bbb;text-align:center;font-size:8px;background:${bg};font-weight:700;color:#3C3489;-webkit-print-color-adjust:exact;print-color-adjust:exact">${np.nurse}+${np.care}</td>`;
+    }).join('')}
+    <td colspan="5" style="border:0.5px solid #bbb;background:#e8e8e8"></td>
+  </tr>`;
+  const dayCntRow=scope==='external'?'':(
+     pdfCntRow('訪問看護（施設内）',bdArrP.map(b=>b.hvIn),false,'#185FA5')
+    +pdfCntRow('施設スタッフ',bdArrP.map(b=>b.shisetsu),false,'#7B1FA2')
+    +pdfCntRow('訪問看護（外部）',bdArrP.map(b=>b.hvGai),false,'#5B3B9C')
+    +pdfCntRow('訪問介護',bdArrP.map(b=>b.houmon),false,'#3B6D11')
+    +pdfCntRow('合計',bdArrP.map(b=>b.total),false,'#111')
+    +pdfNightRow('夜勤（看護＋介護）',npArrP));
 
   const win=window.open('','_blank');
   win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">

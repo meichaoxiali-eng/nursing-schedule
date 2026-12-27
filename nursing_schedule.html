@@ -1503,7 +1503,7 @@ function renderSchTab(y,m,data){
     h+=`<div style="display:flex;gap:8px;margin-bottom:8px">
       <button class="bs" style="flex:1;margin-top:0;background:#7A4FBF;color:#fff;border-color:#7A4FBF" onclick="printPDFScoped('external')">🖨 外部PDF印刷</button>
     </div>
-    <div class="ib" style="margin-bottom:10px;background:#F0EAFB;border-color:#C9B3EC;color:#5B3B9C">兼務・外部専従スタッフのセルをタップすると、管理者と同様に外部・休み・有給などを自由に設定できます（内勤スタッフは編集できません）。</div>`;
+    <div class="ib" style="margin-bottom:10px;background:#F0EAFB;border-color:#C9B3EC;color:#5B3B9C">外部専従スタッフのセルをタップすると、管理者と同様に外部・休み・有給などを自由に設定できます。勤務表には外部専従スタッフのみ表示されます（希望一覧では外部専従＋兼務を確認できます）。</div>`;
   } else {
     h+=`<div style="display:flex;gap:6px;margin-bottom:8px">
       <button class="bs" style="flex:1;margin-top:0" onclick="printPDFScoped('all')">🖨 全体PDF</button>
@@ -1529,7 +1529,7 @@ function renderSchTab(y,m,data){
 
   let prevType='';
   // 外部主任モードは外部関連スタッフ（兼務・外部専従）のみ表示
-  const _rowStaff = S.extMode ? S.staffList.filter(s=>hasExternal(s)) : S.staffList;
+  const _rowStaff = S.extMode ? S.staffList.filter(s=>isGaibuStaff(s)) : S.staffList;
   _rowStaff.forEach(s=>{
     // 看護師→介護士の切り替え時に空白行を挿入
     if(prevType&&typeGrp(prevType)==='nurse'&&typeGrp(s.type)==='care'){
@@ -3132,8 +3132,8 @@ function openEdit(e,sid,d){
   const y=S.aYr,m=S.aMo;
   const schData=S.schedules[sk(y,m)]||{};
   const curShift=(schData[sid]||{})[d]||'';
-  // 外部主任モード：兼務・外部専従スタッフのみ編集可（外部スタッフは管理者と同様にフル編集）
-  if(S.extMode&&(!s||!hasExternal(s))){ showFlash('外部主任は兼務・外部専従スタッフのみ編集できます','wb'); return; }
+  // 外部主任モード：外部専従スタッフのみ編集可（管理者と同様にフル編集）
+  if(S.extMode&&(!s||!isGaibuStaff(s))){ showFlash('外部主任は外部専従スタッフのみ編集できます','wb'); return; }
   const reqs=getReqs(y,m,sid);
   const isReqDay=reqs.includes(d);
 

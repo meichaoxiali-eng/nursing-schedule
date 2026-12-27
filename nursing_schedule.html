@@ -1599,16 +1599,18 @@ function renderSchTab(y,m,data){
   }
   h+=`</tbody></table></div></div>`;
 
-  h+=`<div class="card"><div class="card-t">夜勤回数集計</div>`;
-  S.staffList.filter(s=>s.nightOk).forEach(s=>{
-    let cnt=0;for(let d=1;d<=days;d++){if((data[s.id]||{})[d]==='夜勤')cnt++;}
-    const over=cnt>s.nightMax;
-    h+=`<div class="staff-item">
-      <span>${s.name}</span>
-      <span style="font-size:13px;font-weight:600;${over?'color:var(--rd)':''}">${cnt}／${s.nightMax}回${over?' ⚠️':''}</span>
-    </div>`;
-  });
-  h+=`</div>`;
+  if(!S.extMode){
+    h+=`<div class="card"><div class="card-t">夜勤回数集計</div>`;
+    S.staffList.filter(s=>s.nightOk).forEach(s=>{
+      let cnt=0;for(let d=1;d<=days;d++){if((data[s.id]||{})[d]==='夜勤')cnt++;}
+      const over=cnt>s.nightMax;
+      h+=`<div class="staff-item">
+        <span>${s.name}</span>
+        <span style="font-size:13px;font-weight:600;${over?'color:var(--rd)':''}">${cnt}／${s.nightMax}回${over?' ⚠️':''}</span>
+      </div>`;
+    });
+    h+=`</div>`;
+  }
   return h;
 }
 
